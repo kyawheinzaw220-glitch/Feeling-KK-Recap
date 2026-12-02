@@ -84,7 +84,7 @@
         <input type="file" id="videoFileInput" accept="video/*" />
 
         <div id="stageContainer" class="stage ratio-9-16">
-          <div id="blurBg" class="blur-bg"></div>
+          <canvas id="blurCanvasBg" class="blur-canvas-bg"></canvas>
           <video id="videoPlayer" controls playsinline></video>
           <div id="subOverlay" class="sub-overlay pos-bottom">စာတန်းထိုး နမူနာ</div>
         </div>
@@ -93,6 +93,15 @@
       <!-- Tab 1: ဗီဒီယို -->
       <section id="tab-video" class="card tab-panel active">
         <h2>ဗီဒီယို ပြင်ဆင်မှု</h2>
+
+        <label>Recap Mode:</label>
+        <select id="recapMode">
+          <option value="AI Recap" selected>AI Recap</option>
+          <option value="Pro AI Recap">Pro AI Recap</option>
+          <option value="Subtitle Mode">Subtitle Mode</option>
+          <option value="AI Story Recap">AI Story Recap</option>
+        </select>
+
         <div class="row-2">
           <div>
             <label>Aspect Ratio:</label>
@@ -119,8 +128,16 @@
 
       <!-- Tab 2: အသံ -->
       <section id="tab-audio" class="card tab-panel">
-        <h2>မြန်မာအသံ & Script</h2>
+        <h2>မြန်မာအသံ & ဆက်တင်</h2>
+
         <div class="row-2">
+          <div>
+            <label>မြန်မာအသံ ရွေးချယ်မှု:</label>
+            <select id="myanmarVoiceSelect">
+              <option value="thiha" selected>သီဟ (ကျား · မြန်မာ)</option>
+              <option value="nila">နီလာ (မ · မြန်မာ)</option>
+            </select>
+          </div>
           <div>
             <label>မူရင်းဘာသာ:</label>
             <select id="sourceLang">
@@ -129,10 +146,6 @@
               <option value="th">Thai</option>
               <option value="hi">Hindi</option>
             </select>
-          </div>
-          <div>
-            <label>OpenRouter Model:</label>
-            <input type="text" id="openrouterModel" value="openrouter/free" />
           </div>
         </div>
 
@@ -146,6 +159,9 @@
             <input type="range" id="voicePitch" min="-5" max="5" step="1" value="0" />
           </div>
         </div>
+
+        <label>OpenRouter Model:</label>
+        <input type="text" id="openrouterModel" value="openrouter/free" />
 
         <label>Script / Transcript စာသား:</label>
         <textarea id="scriptInput" rows="3" placeholder="Auto ထွက်လာမည် သို့မဟုတ် ကိုယ်တိုင်ထည့်နိုင်သည်..."></textarea>
@@ -226,7 +242,7 @@
       </ul>
 
       <div class="warning-banner">
-        ⚠️ ဤစာမျက်နှာကို မပိတ်ပါနဲ့ — ဗီဒီယို Render ကို ကိုယ့်စက်ပေါ်မှာ ထုတ်နေပါတယ်။
+        ⚠️ ဤစာမျက်နှာကို မပိတ်ပါနဲ့ — ဗီဒီယို Render ကို ကိုယ့်စက်ပေါ်မှာ ထုတ်နေပါတယ်။ (ဗီဒီယိုရှည်ရင် ကြာချိန်လည်း ရှည်နိုင်ပါတယ်)
       </div>
 
       <details class="log-box">
