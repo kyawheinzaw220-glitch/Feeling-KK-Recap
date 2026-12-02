@@ -3,157 +3,245 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Feeling KK Recap Studio - 9:16 Workflow</title>
+  <title>Feeling KK Recap Studio</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <div class="container">
-    <h1>Feeling KK Recap Studio</h1>
+    <header class="top-bar">
+      <button type="button" id="toggleSettingsBtn" class="menu-btn">☰ <span id="headerTitle">Feeling KK Recap</span></button>
+      <button type="button" id="ownKeyTopBtn" class="pill-btn">Own key</button>
+    </header>
 
-    <!-- Top Tabs -->
-    <div class="tabs">
-      <button type="button" class="tab-btn active" data-tab="tab-video">ဗီဒီယို</button>
-      <button type="button" class="tab-btn" data-tab="tab-audio">အသံ</button>
-      <button type="button" class="tab-btn" data-tab="tab-sub">စာတန်း</button>
-      <button type="button" class="tab-btn" data-tab="tab-extra">အပို</button>
+    <!-- API Key & Settings View -->
+    <div id="settingsView" style="display:none;">
+      <section class="card">
+        <h2>ကျွန်ုပ်၏ API Key များ</h2>
+        <p class="hint">Key တွေကို ဒီ browser ထဲမှာပဲ သိမ်းပါတယ်။ ဘယ် server မှာမှ သိမ်းမထားပါ။</p>
+
+        <div class="mode-switch">
+          <button type="button" id="modeCreditBtn" class="mode-btn">Credit</button>
+          <button type="button" id="modeOwnKeyBtn" class="mode-btn active">Own key</button>
+        </div>
+
+        <div class="key-card">
+          <div class="key-head">
+            <strong>AssemblyAI Key (စကားပြောကို စာသားပြောင်း)</strong>
+            <span id="aaiStatusBadge" class="badge badge-warn">လိုအပ်သည်</span>
+          </div>
+          <p class="small-note">assemblyai.com မှာ account ဖွင့်ပြီး Dashboard ထဲက API key ကို copy လုပ်ထည့်ပါ။</p>
+          <input type="password" id="assemblyKeyInput" placeholder="Key အသစ်ထည့်ရန် paste လုပ်ပါ" />
+          <div class="btn-row">
+            <button type="button" id="saveAssemblyBtn" class="btn-primary">သိမ်းမည်</button>
+            <button type="button" id="testAssemblyBtn" class="btn-light">စစ်ကြည့်မယ်</button>
+            <button type="button" id="delAssemblyBtn" class="btn-danger-text">ဖျက်မယ်</button>
+          </div>
+        </div>
+
+        <div class="key-card">
+          <div class="key-head">
+            <strong>OpenRouter Key (ဘာသာပြန် / Recap Script)</strong>
+            <span id="orStatusBadge" class="badge badge-warn">လိုအပ်သည်</span>
+          </div>
+          <p class="small-note">openrouter.ai မှာ account ဖွင့်ပြီး "sk-or-..." key ကို copy လုပ်ထည့်ပါ။</p>
+          <input type="password" id="openrouterKeyInput" placeholder="sk-or-..." />
+          <div class="btn-row">
+            <button type="button" id="saveOpenrouterBtn" class="btn-primary">သိမ်းမည်</button>
+            <button type="button" id="testOpenrouterBtn" class="btn-light">စစ်ကြည့်မယ်</button>
+            <button type="button" id="delOpenrouterBtn" class="btn-danger-text">ဖျက်မယ်</button>
+          </div>
+        </div>
+
+        <div class="key-card">
+          <div class="key-head">
+            <strong>Gemini Key (Caption · Hashtag · Title)</strong>
+            <span id="gemStatusBadge" class="badge badge-opt">မထည့်လည်းရ</span>
+          </div>
+          <p class="small-note">ထည့်ထားရင် Title / Caption / Hashtag တွေကိုပါ AI နဲ့ ထုတ်ပေးနိုင်ပါတယ်။</p>
+          <input type="password" id="geminiKeyInput" placeholder="AIzaSy..." />
+          <div class="btn-row">
+            <button type="button" id="saveGeminiBtn" class="btn-primary">သိမ်းမည်</button>
+            <button type="button" id="testGeminiBtn" class="btn-light">စစ်ကြည့်မယ်</button>
+            <button type="button" id="delGeminiBtn" class="btn-danger-text">ဖျက်မယ်</button>
+          </div>
+        </div>
+
+        <button type="button" id="backFromSettingsBtn" class="primary-cta" style="margin-top:8px;">Studio သို့ ပြန်သွားမည်</button>
+      </section>
     </div>
 
-    <!-- Preview Stage (9:16 Vertical + Live Subtitle) -->
-    <section class="card preview-card">
-      <label>Upload Video (.mp4, .webm):</label>
-      <input type="file" id="videoFileInput" accept="video/*" />
-
-      <div id="stageContainer" class="stage ratio-9-16">
-        <div id="blurBg" class="blur-bg"></div>
-        <video id="videoPlayer" controls playsinline></video>
-        <div id="subOverlay" class="sub-overlay pos-bottom"></div>
+    <!-- Main Studio Editor View -->
+    <div id="editorView">
+      <div class="tabs">
+        <button type="button" class="tab-btn active" data-tab="tab-video">ဗီဒီယို</button>
+        <button type="button" class="tab-btn" data-tab="tab-audio">အသံ</button>
+        <button type="button" class="tab-btn" data-tab="tab-sub">စာတန်း</button>
+        <button type="button" class="tab-btn" data-tab="tab-extra">အပို</button>
       </div>
 
-      <div class="time-bar">
-        <span>Time: <strong id="currentTimeDisplay">0.00s</strong></span>
-        <button type="button" id="setStartBtn" class="secondary">Set Start</button>
-        <button type="button" id="setEndBtn" class="secondary">Set End</button>
-        <button type="button" id="playSyncedBtn">Play Synced</button>
-      </div>
-    </section>
+      <section class="card">
+        <label>Video ဖိုင် ရွေးပါ (.mp4, .webm):</label>
+        <input type="file" id="videoFileInput" accept="video/*" />
 
-    <!-- Tab 1: ဗီဒီယို -->
-    <section id="tab-video" class="card tab-panel active">
-      <h2>ဗီဒီယို Setting</h2>
-      <label>Aspect Ratio / Format:</label>
-      <select id="ratioSelect">
-        <option value="ratio-9-16" selected>9:16 (ဒေါင်လိုက် / TikTok / Reels)</option>
-        <option value="ratio-16-9">16:9 (အလျားလိုက် / YouTube)</option>
-        <option value="ratio-1-1">1:1 (စတုရန်း)</option>
-      </select>
+        <div id="stageContainer" class="stage ratio-9-16">
+          <div id="blurBg" class="blur-bg"></div>
+          <video id="videoPlayer" controls playsinline></video>
+          <div id="subOverlay" class="sub-overlay pos-bottom">စာတန်းထိုး နမူနာ</div>
+        </div>
+      </section>
 
-      <label>
-        <input type="checkbox" id="blurToggle" checked /> Blur နောက်ခံ ဖွင့်မည်
-      </label>
+      <!-- Tab 1: ဗီဒီယို -->
+      <section id="tab-video" class="card tab-panel active">
+        <h2>ဗီဒီယို ပြင်ဆင်မှု</h2>
+        <div class="row-2">
+          <div>
+            <label>Aspect Ratio:</label>
+            <select id="ratioSelect">
+              <option value="ratio-9-16" selected>9:16 (ဒေါင်လိုက်)</option>
+              <option value="ratio-16-9">16:9 (အလျားလိုက်)</option>
+              <option value="ratio-1-1">1:1 (စတုရန်း)</option>
+            </select>
+          </div>
+          <div>
+            <label>Video Speed: <span id="videoSpeedVal">1.0x</span></label>
+            <input type="range" id="videoSpeed" min="0.5" max="2.0" step="0.1" value="1.0" />
+          </div>
+        </div>
 
-      <label>
-        <input type="checkbox" id="mirrorToggle" /> Mirror (ဘယ်/ညာ လှန်မည်)
-      </label>
-    </section>
+        <label>Zoom In / Out: <span id="zoomVal">100%</span></label>
+        <input type="range" id="videoZoom" min="0.7" max="1.6" step="0.05" value="1.0" />
 
-    <!-- Tab 2: အသံ -->
-    <section id="tab-audio" class="card tab-panel">
-      <h2>အသံ & ဘာသာပြန်</h2>
-      <div class="row-2">
+        <div class="check-row">
+          <label><input type="checkbox" id="blurToggle" checked /> Blur နောက်ခံ အုပ်မည်</label>
+          <label><input type="checkbox" id="mirrorToggle" /> ဘယ်/ညာ လှန်မည်</label>
+        </div>
+      </section>
+
+      <!-- Tab 2: အသံ -->
+      <section id="tab-audio" class="card tab-panel">
+        <h2>မြန်မာအသံ & Script</h2>
+        <div class="row-2">
+          <div>
+            <label>မူရင်းဘာသာ:</label>
+            <select id="sourceLang">
+              <option value="en" selected>English</option>
+              <option value="zh">Chinese</option>
+              <option value="th">Thai</option>
+              <option value="hi">Hindi</option>
+            </select>
+          </div>
+          <div>
+            <label>OpenRouter Model:</label>
+            <input type="text" id="openrouterModel" value="openrouter/free" />
+          </div>
+        </div>
+
+        <div class="row-2">
+          <div>
+            <label>အသံ အနှေး/အမြန်: <span id="voiceRateVal">1.00x</span></label>
+            <input type="range" id="voiceRate" min="0.7" max="1.5" step="0.05" value="1.0" />
+          </div>
+          <div>
+            <label>အသံ အနိမ့်/အမြင့်: <span id="voicePitchVal">0</span></label>
+            <input type="range" id="voicePitch" min="-5" max="5" step="1" value="0" />
+          </div>
+        </div>
+
+        <label>Script / Transcript စာသား:</label>
+        <textarea id="scriptInput" rows="3" placeholder="Auto ထွက်လာမည် သို့မဟုတ် ကိုယ်တိုင်ထည့်နိုင်သည်..."></textarea>
+
+        <button type="button" id="testVoiceBtn" class="btn-light" style="margin-top:8px;">မြန်မာအသံ စမ်းနားထောင်ရန်</button>
+      </section>
+
+      <!-- Tab 3: စာတန်း -->
+      <section id="tab-sub" class="card tab-panel">
+        <h2>စာတန်းထိုး Setting</h2>
+        <div class="row-3">
+          <div>
+            <label>စာလုံးအရွယ်:</label>
+            <input type="number" id="subFontSize" min="14" max="42" value="20" />
+          </div>
+          <div>
+            <label>အရောင်:</label>
+            <input type="color" id="subColor" value="#fde047" />
+          </div>
+          <div>
+            <label>Box အမည်း:</label>
+            <select id="subBoxOpacity">
+              <option value="0.75" selected>75%</option>
+              <option value="0.4">40%</option>
+              <option value="0">မထည့်ပါ</option>
+            </select>
+          </div>
+        </div>
+
+        <label>စာတန်း နေရာ:</label>
+        <select id="subPosition">
+          <option value="pos-bottom" selected>အောက်ခြေ</option>
+          <option value="pos-center">အလယ်</option>
+          <option value="pos-top">အပေါ်</option>
+        </select>
+      </section>
+
+      <!-- Tab 4: အပို -->
+      <section id="tab-extra" class="card tab-panel">
+        <h2>Title / Caption / Hashtag</h2>
+        <label>Title (Max 30 chars):</label>
+        <input type="text" id="postTitle" maxlength="30" placeholder="Short title without emoji" />
+
+        <label>Caption (1 line + 1 emoji):</label>
+        <input type="text" id="postCaption" placeholder="Curiosity caption 🎬" />
+
+        <label>Hashtags (5 tags, no #fyp):</label>
+        <input type="text" id="postHashtags" value="#movierecap #shortdrama #cinema #story #film" />
+      </section>
+
+      <button type="button" id="oneClickStartBtn" class="primary-cta">
+        One-Click Movie Recap စတင်ထုတ်မည်
+      </button>
+    </div>
+
+    <!-- Progress View -->
+    <div id="progressView" class="card" style="display:none;">
+      <div class="prog-header">
         <div>
-          <label>Source Lang:</label>
-          <select id="sourceLang">
-            <option value="en" selected>English</option>
-            <option value="zh-CN">Chinese</option>
-            <option value="th">Thai</option>
-            <option value="hi">Hindi</option>
-            <option value="my">Myanmar</option>
-          </select>
+          <h2 id="progCurrentTitle">စတင်နေသည်</h2>
+          <small id="progFileName" style="color:#64748b;"></small>
         </div>
-        <div>
-          <label>Target Lang:</label>
-          <select id="targetLang">
-            <option value="my" selected>မြန်မာ (my)</option>
-            <option value="en">English (en)</option>
-            <option value="th">Thai (th)</option>
-          </select>
-        </div>
+        <div id="progPercent" class="percent-badge">0%</div>
       </div>
 
-      <label>Voice Speed (Rate): <span id="rateVal">1.0</span></label>
-      <input type="range" id="voiceRate" min="0.7" max="1.4" step="0.1" value="1.0" />
-
-      <label>Script / Source Text:</label>
-      <textarea id="narrationText" rows="3" placeholder="Script စာသား ထည့်ပါ (သို့မဟုတ် ဘာသာပြန် နှိပ်ပါ)..."></textarea>
-
-      <div class="btn-group">
-        <button type="button" id="translateBtn" class="secondary">Translate Text</button>
-        <button type="button" id="testVoiceBtn" class="secondary">Test Voice</button>
-        <button type="button" id="addLineBtn">Add Line</button>
-      </div>
-    </section>
-
-    <!-- Tab 3: စာတန်း -->
-    <section id="tab-sub" class="card tab-panel">
-      <h2>စာတန်းထိုး Setting</h2>
-      <div class="row-3">
-        <div>
-          <label>Start (s):</label>
-          <input type="number" id="startSec" step="0.1" min="0" value="0" />
-        </div>
-        <div>
-          <label>End (s):</label>
-          <input type="number" id="endSec" step="0.1" min="0" value="4" />
-        </div>
-        <div>
-          <label>Font Size (px):</label>
-          <input type="number" id="subFontSize" min="14" max="42" value="20" />
-        </div>
+      <div class="progress-track">
+        <div id="progressFill" class="progress-fill" style="width:0%;"></div>
       </div>
 
-      <label>Subtitle Position:</label>
-      <select id="subPosition">
-        <option value="pos-bottom" selected>အောက်ခြေ (Bottom)</option>
-        <option value="pos-center">အလယ် (Center)</option>
-        <option value="pos-top">အပေါ် (Top)</option>
-      </select>
+      <p class="elapsed-text">ကြာချိန် <span id="elapsedTime">0:00</span></p>
 
-      <div class="btn-group">
-        <button type="button" id="autoScenesBtn">Auto Scenes + SRT</button>
-        <button type="button" id="downloadSrtBtn" class="secondary">Download .SRT</button>
+      <ul class="step-list" id="stepList">
+        <li data-step="0">Upload & Audio ပြင်ဆင်ခြင်း</li>
+        <li data-step="1">AssemblyAI စာသားပြောင်း</li>
+        <li data-step="2">OpenRouter မြန်မာ Recap ဘာသာပြန်</li>
+        <li data-step="3">Timeline + Caption Sync</li>
+        <li data-step="4">ဗီဒီယို Render</li>
+      </ul>
+
+      <div class="warning-banner">
+        ⚠️ ဤစာမျက်နှာကို မပိတ်ပါနဲ့ — ဗီဒီယို Render ကို ကိုယ့်စက်ပေါ်မှာ ထုတ်နေပါတယ်။
       </div>
-    </section>
 
-    <!-- Tab 4: အပို -->
-    <section id="tab-extra" class="card tab-panel">
-      <h2>Title / Caption / Hashtag</h2>
-      <label>Title (Max 30 chars): <span id="titleCount">0</span>/30</label>
-      <input type="text" id="postTitle" maxlength="30" placeholder="Short title without emoji" />
+      <details class="log-box">
+        <summary>အသေးစိတ် log</summary>
+        <pre id="detailLog"></pre>
+      </details>
 
-      <label>Caption (1 line + 1 emoji):</label>
-      <input type="text" id="postCaption" placeholder="Curiosity caption 🎬" />
-
-      <label>Hashtags (5 tags, no #fyp):</label>
-      <input type="text" id="postHashtags" value="#movierecap #shortdrama #cinema #story #film" />
-
-      <div class="btn-group">
-        <button type="button" id="copyAllBtn" class="secondary">Copy All</button>
-        <button type="button" id="exportJsonBtn" class="secondary">Export JSON</button>
+      <div id="resultActions" style="display:none; margin-top:12px;">
+        <button type="button" id="downloadVideoResultBtn" class="primary-cta">Recap Video ဒေါင်းလုဒ်ဆွဲမည်</button>
+        <button type="button" id="downloadSrtResultBtn" class="btn-light" style="width:100%; margin-top:8px;">.SRT စာတန်းဖိုင် ဒေါင်းမည်</button>
+        <button type="button" id="backToEditorBtn" class="btn-light" style="width:100%; margin-top:8px;">ပြန်ပြင်မည်</button>
       </div>
-    </section>
 
-    <!-- Lines List -->
-    <section class="card">
-      <div class="header-row">
-        <h2>Script Lines (<span id="totalDurationDisplay">0.0s</span>)</h2>
-        <div class="btn-group">
-          <button type="button" id="renderVideoBtn">Download Video</button>
-          <button type="button" id="quickSrtBtn" class="secondary">Download .SRT</button>
-        </div>
-      </div>
-      <p id="renderStatus" style="color:#38bdf8; font-size:0.88rem; margin:6px 0 0;"></p>
-      <div id="linesList"></div>
-    </section>
+      <button type="button" id="cancelProcessBtn" class="cancel-btn">ရပ်မယ်</button>
+    </div>
   </div>
 
   <script src="app.js"></script>
