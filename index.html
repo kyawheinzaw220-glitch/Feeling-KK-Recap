@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="my">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Movie Recap Workflow Studio</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="container">
+    <h1>Movie Recap Workflow</h1>
+
+    <section class="card">
+      <h2>Post Metadata</h2>
+      <label>Title (Max 30 chars): <span id="titleCount">0</span>/30</label>
+      <input type="text" id="postTitle" maxlength="30" placeholder="Short title without emoji" />
+
+      <label>Caption (1 line + 1 emoji):</label>
+      <input type="text" id="postCaption" placeholder="Curiosity caption 🎬" />
+
+      <label>Hashtags (5 tags, no #fyp):</label>
+      <input type="text" id="postHashtags" placeholder="#movierecap #shortdrama #cinema #story #film" />
+    </section>
+
+    <section class="card">
+      <h2>Add Narration Line</h2>
+      <div class="row">
+        <input type="text" id="sceneTag" placeholder="Scene / Time (e.g. 00:00-00:08)" />
+        <input type="number" id="durationSec" placeholder="Sec (e.g. 6)" min="1" />
+      </div>
+      <textarea id="narrationText" rows="3" placeholder="Write voiceover / dubbing script line..."></textarea>
+      <button id="addLineBtn">Add Line</button>
+    </section>
+
+    <section class="card">
+      <div class="header-row">
+        <h2>Script Lines</h2>
+        <div>
+          <button id="copyAllBtn" class="secondary">Copy All</button>
+          <button id="exportJsonBtn" class="secondary">Export JSON</button>
+        </div>
+      </div>
+      <div id="linesList"></div>
+    </section>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
