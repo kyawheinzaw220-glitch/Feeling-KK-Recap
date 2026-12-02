@@ -3,41 +3,82 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Movie Recap Workflow Studio</title>
+  <title>Feeling KK Recap - Studio Workflow</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <div class="container">
-    <h1>Movie Recap Workflow</h1>
+    <h1>Feeling KK Recap Studio</h1>
 
+    <!-- Video & Source Link Section -->
     <section class="card">
-      <h2>Post Metadata</h2>
+      <h2>1. Video & Source Link</h2>
+      <label>TikTok / YouTube Source Link (Reference):</label>
+      <input type="url" id="sourceUrl" placeholder="https://www.tiktok.com/... or https://youtu.be/..." />
+
+      <label>Upload Video File (.mp4, .webm):</label>
+      <input type="file" id="videoFileInput" accept="video/*" />
+
+      <div class="video-wrapper" id="videoWrapper" style="display:none;">
+        <video id="videoPlayer" controls playsinline></video>
+        <div id="liveSubtitle" class="live-subtitle"></div>
+        <div class="video-controls-bar">
+          <span>Current Time: <strong id="currentTimeDisplay">0.00s</strong></span>
+          <button type="button" id="captureStartBtn" class="secondary">Set Start Time</button>
+          <button type="button" id="captureEndBtn" class="secondary">Set End Time</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Post Metadata -->
+    <section class="card">
+      <h2>2. Post Metadata</h2>
       <label>Title (Max 30 chars): <span id="titleCount">0</span>/30</label>
       <input type="text" id="postTitle" maxlength="30" placeholder="Short title without emoji" />
 
       <label>Caption (1 line + 1 emoji):</label>
-      <input type="text" id="postCaption" placeholder="Curiosity caption 🎬" />
+      <input type="text" id="postCaption" placeholder="Curiosity caption " />
 
-      <label>Hashtags (5 tags, no #fyp):</label>
+      <label>Hashtags (5 tags, no #fyp): <span id="hashtagWarning" class="warn"></span></label>
       <input type="text" id="postHashtags" placeholder="#movierecap #shortdrama #cinema #story #film" />
     </section>
 
+    <!-- Add / Sync Narration Line -->
     <section class="card">
-      <h2>Add Narration Line</h2>
-      <div class="row">
-        <input type="text" id="sceneTag" placeholder="Scene / Time (e.g. 00:00-00:08)" />
-        <input type="number" id="durationSec" placeholder="Sec (e.g. 6)" min="1" />
+      <h2>3. Script & Timing Sync</h2>
+      <div class="row-3">
+        <div>
+          <label>Start (sec):</label>
+          <input type="number" id="startSec" step="0.1" min="0" placeholder="0.0" />
+        </div>
+        <div>
+          <label>End (sec):</label>
+          <input type="number" id="endSec" step="0.1" min="0" placeholder="5.0" />
+        </div>
+        <div>
+          <label>Auto Duration (sec):</label>
+          <input type="number" id="durationSec" step="0.5" min="0.5" value="4" />
+        </div>
       </div>
-      <textarea id="narrationText" rows="3" placeholder="Write voiceover / dubbing script line..."></textarea>
-      <button id="addLineBtn">Add Line</button>
+
+      <label>Narration / Dubbing Script:</label>
+      <textarea id="narrationText" rows="3" placeholder="ဒီနေရာမှာ အသံသွင်းမယ့် script စာသား ရေးပါ..."></textarea>
+
+      <div class="btn-group">
+        <button type="button" id="addLineBtn">Add Line</button>
+        <button type="button" id="previewVoiceBtn" class="secondary">Test Voice (TTS)</button>
+        <button type="button" id="autoChainBtn" class="secondary">Auto-Sync All Times</button>
+      </div>
     </section>
 
+    <!-- Script List & Export -->
     <section class="card">
       <div class="header-row">
-        <h2>Script Lines</h2>
-        <div>
-          <button id="copyAllBtn" class="secondary">Copy All</button>
-          <button id="exportJsonBtn" class="secondary">Export JSON</button>
+        <h2>4. Script Lines (<span id="totalDurationDisplay">0.0s</span>)</h2>
+        <div class="btn-group">
+          <button type="button" id="exportSrtBtn">Download .SRT</button>
+          <button type="button" id="copyAllBtn" class="secondary">Copy All</button>
+          <button type="button" id="exportJsonBtn" class="secondary">Export JSON</button>
         </div>
       </div>
       <div id="linesList"></div>
@@ -47,3 +88,4 @@
   <script src="app.js"></script>
 </body>
 </html>
+
