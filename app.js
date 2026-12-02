@@ -293,3 +293,185 @@ exportJsonBtn.addEventListener("click", () => {
 
 syncInputs();
 renderLines();
+// --- AUTO SCENE SCANNER & AUTO SCRIPT GENERATOR ---
+const autoScriptBtn = document.getElementById("autoScriptBtn");
+const scanScenesBtn = document.getElementById("scanScenesBtn");
+
+function extractVideoFrames(videoEl, sampleCount = 12) {
+  return new Promise((resolve) => {
+    const duration = videoEl.duration;
+    if (!duration || !isFinite(duration)) {
+      resolve([]);
+      return;
+    }
+
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d");
+    canvas.width = 160;
+    canvas.height = 90;
+
+    const times = [];
+    const step = duration / sampleCount;
+    for (let i = 0; i < sampleCount; i++) {
+      times.push(Number((i * step).toFixed(2)));
+    }
+
+    const frames = [];
+    let idx = 0;
+    const prevTime = videoEl.currentTime;
+
+    function captureNext() {
+      if (idx >= times.length) {
+        videoEl.currentTime = prevTime;
+        resolve(frames);
+        return;
+      }
+      videoEl.currentTime = times[idx];
+    }
+
+    function onSeeked() {
+      ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
+      const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+
+      // Average brightness calculation
+      let sum = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        sum += (data[i] + data[i + 1] + data[i + 2]) / 3;
+      }
+      const avgBrightness = sum / (canvas.width * canvas.height);
+
+      frames.push({
+        time: times[idx],
+        brightness: avgBrightness
+      });
+
+      idx++;
+      captureNext();
+    }
+
+    videoEl.addEventListener("seeked", onSeeked, { once: false });
+    captureNext();
+
+    setTimeout(() => {
+      videoEl.removeEventListener("seeked", onSeeked);
+      resolve(frames);
+    }, 6000);
+  });
+}
+
+function detectSceneSegments(frames, duration) {
+  if (!frames || frames.length === 0) {
+    return [{ start: 0, end: Math.min(10, duration || 10), sceneNo: 1 }];
+  }
+
+  const segments = [];
+  let start = 0;
+  let sceneNo = 1;
+
+  for (let i = 1; i < frames.length; i++) {
+    const diff = Math.abs(frames[i].brightness - frames[i - 1].brightness);
+    if (diff > 18) {
+      const end = frames[i].time;
+      if (end - start >= 1.5) {
+        segments.push({ start, end, sceneNo: sceneNo++ });
+        start = end;
+      }
+    }
+  }
+
+  const finalEnd = duration && isFinite(duration) ? Number(duration.toFixed(2)) : start + 5;
+  if (finalEnd > start) {
+    segments.push({ start, end: finalEnd, sceneNo: sceneNo++ });
+  }
+
+  return segments.length > 0
+    ? segments
+    : [{ start: 0, end: finalEnd, sceneNo: 1 }];
+}
+
+function trySpeechRecognition(onResultCallback, onEndCallback) {
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRec) {
+    onEndCallback(null);
+    return;
+  }
+
+  try {
+    const rec = new SpeechRec();
+    rec.lang = "en-US";
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+
+    let transcript = "";
+    rec.onresult = (event) => {
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        transcript += event.results[i][0].transcript + " ";
+      }
+    };
+
+    rec.onerror = () => onEndCallback(transcript.trim() || null);
+    rec.onend = () => onEndCallback(transcript.trim() || null);
+
+    rec.start();
+    setTimeout(() => {
+      try { rec.stop(); } catch (e) {}
+    }, 4000);
+  } catch (e) {
+    onEndCallback(null);
+  }
+}
+
+if (scanScenesBtn) {
+  scanScenesBtn.addEventListener("click", async () => {
+    if (!videoPlayerEl.src) {
+      alert("အရင် Video ဖိုင်တစ်ခု တင်ပါ။");
+      return;
+    }
+    scanScenesBtn.textContent = "Scanning Scenes...";
+    const frames = await extractVideoFrames(videoPlayerEl, 12);
+    const segments = detectSceneSegments(frames, videoPlayerEl.duration);
+
+    state.lines = segments.map((seg) => ({
+      start: Number(seg.start.toFixed(2)),
+      end: Number(seg.end.toFixed(2)),
+      duration: Number(Math.max(0.5, seg.end - seg.start).toFixed(2)),
+      text: `Scene ${seg.sceneNo} (${seg.start.toFixed(1)}s - ${seg.end.toFixed(1)}s): ဒီမြင်ကွင်းအတွက် Recap narration ထည့်ပါ။`
+    }));
+
+    saveState();
+    renderLines();
+    scanScenesBtn.textContent = "Scan Video Scenes";
+  });
+}
+
+if (autoScriptBtn) {
+  autoScriptBtn.addEventListener("click", async () => {
+    if (!videoPlayerEl.src) {
+      alert("အရင် Video ဖိုင်တစ်ခု တင်ပါ။");
+      return;
+    }
+
+    autoScriptBtn.textContent = "Reading Audio & Scenes...";
+    const frames = await extractVideoFrames(videoPlayerEl, 12);
+    const segments = detectSceneSegments(frames, videoPlayerEl.duration);
+
+    trySpeechRecognition(null, (heardText) => {
+      state.lines = segments.map((seg, i) => {
+        const baseDraft = heardText
+          ? `[Audio: ${heardText.slice(0, 60)}...] Scene ${seg.sceneNo} narration draft.`
+          : `Scene ${seg.sceneNo} (${seg.start.toFixed(1)}s - ${seg.end.toFixed(1)}s) အတွက် Recap script draft.`;
+
+        return {
+          start: Number(seg.start.toFixed(2)),
+          end: Number(seg.end.toFixed(2)),
+          duration: Number(Math.max(0.5, seg.end - seg.start).toFixed(2)),
+          text: i === 0 && heardText ? `${heardText} — ${baseDraft}` : baseDraft
+        };
+      });
+
+      saveState();
+      renderLines();
+      autoScriptBtn.textContent = "Auto Script (Audio + Scene)";
+    });
+  });
+}
