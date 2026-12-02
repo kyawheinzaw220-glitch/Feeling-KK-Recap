@@ -3,14 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Feeling KK Recap - Studio Workflow</title>
+  <title>Feeling KK Recap - Full Auto Studio</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <div class="container">
-    <h1>Feeling KK Recap Studio</h1>
+    <h1>Feeling KK Recap Studio (Full Auto)</h1>
 
-    <!-- Video & Source Link Section -->
     <section class="card">
       <h2>1. Video & Source Link</h2>
       <label>TikTok / YouTube Source Link (Reference):</label>
@@ -24,15 +23,14 @@
         <div id="liveSubtitle" class="live-subtitle"></div>
         <div class="video-controls-bar">
           <span>Current Time: <strong id="currentTimeDisplay">0.00s</strong></span>
-          <button type="button" id="captureStartBtn" class="secondary">Set Start Time</button>
-          <button type="button" id="captureEndBtn" class="secondary">Set End Time</button>
+          <button type="button" id="captureStartBtn" class="secondary">Set Start</button>
+          <button type="button" id="captureEndBtn" class="secondary">Set End</button>
         </div>
       </div>
     </section>
 
-    <!-- Post Metadata -->
     <section class="card">
-      <h2>2. Post Metadata</h2>
+      <h2>2. Post Metadata (Auto-Fillable)</h2>
       <label>Title (Max 30 chars): <span id="titleCount">0</span>/30</label>
       <input type="text" id="postTitle" maxlength="30" placeholder="Short title without emoji" />
 
@@ -43,9 +41,8 @@
       <input type="text" id="postHashtags" placeholder="#movierecap #shortdrama #cinema #story #film" />
     </section>
 
-    <!-- Add / Sync Narration Line -->
     <section class="card">
-      <h2>3. Script & Timing Sync</h2>
+      <h2>3. Full Auto & Timing Controls</h2>
       <div class="row-3">
         <div>
           <label>Start (sec):</label>
@@ -56,24 +53,22 @@
           <input type="number" id="endSec" step="0.1" min="0" placeholder="5.0" />
         </div>
         <div>
-          <label>Auto Duration (sec):</label>
-          <input type="number" id="durationSec" step="0.5" min="0.5" value="4" />
+          <label>Speech Lang:</label>
+          <input type="text" id="speechLang" value="en-US" placeholder="en-US or my-MM" />
         </div>
       </div>
 
       <label>Narration / Dubbing Script:</label>
-      <textarea id="narrationText" rows="3" placeholder="ဒီနေရာမှာ အသံသွင်းမယ့် script စာသား ရေးပါ..."></textarea>
+      <textarea id="narrationText" rows="3" placeholder="Script စာသား ရေးပါ သို့မဟုတ် Auto ခလုတ်ကို နှိပ်ပါ..."></textarea>
 
       <div class="btn-group">
-        <button type="button" id="addLineBtn">Add Line</button>
-        <button type="button" id="previewVoiceBtn" class="secondary">Test Voice (TTS)</button>
-        <button type="button" id="autoChainBtn" class="secondary">Auto-Sync All Times</button>
-        <button type="button" id="scanScenesBtn" class="secondary">Scan Video Scenes</button>
-        <button type="button" id="autoScriptBtn">Auto Script (Audio + Scene)</button>
+        <button type="button" id="fullAutoBtn">Full Auto (Script + Sync + SRT)</button>
+        <button type="button" id="listenVideoBtn" class="secondary">Auto Listen Audio</button>
+        <button type="button" id="playSyncedBtn" class="secondary">Play Synced (Voice + Video)</button>
+        <button type="button" id="addLineBtn" class="secondary">Add Line</button>
       </div>
     </section>
 
-    <!-- Script List & Export -->
     <section class="card">
       <div class="header-row">
         <h2>4. Script Lines (<span id="totalDurationDisplay">0.0s</span>)</h2>
