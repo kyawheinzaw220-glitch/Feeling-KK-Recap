@@ -80,6 +80,174 @@ function applySubtitleStyle() {
   subOverlay.className = `sub-overlay ${pos}`;
   state.fontSize = size;
   state.position = pos;
+  // --- RENDER & DOWNLOAD RECAP VIDEO (9:16 + SUBTITLES) ---
+const renderVideoBtn = document.getElementById("renderVideoBtn");
+const renderStatusEl = document.getElementById("renderStatus");
+
+if (renderVideoBtn) {
+  renderVideoBtn.addEventListener("click", async () => {
+    if (!videoPlayer.src) {
+      alert("အရင် Video ဖိုင်တစ်ခု တင်ပါ။");
+      return;
+    }
+
+    const totalEnd =
+      state.lines.length > 0
+        ? Math.max(...state.lines.map((l) => Number(l.end) || 0))
+        : videoPlayer.duration || 10;
+
+    const renderDuration = Math.min(videoPlayer.duration || totalEnd, totalEnd || videoPlayer.duration);
+
+    if (!renderDuration || !isFinite(renderDuration)) {
+      alert("Video အရှည်ကို ဖတ်၍မရပါ။");
+      return;
+    }
+
+    // Set canvas resolution based on selected aspect ratio
+    let width = 720;
+    let height = 1280; // 9:16 vertical default
+    if (ratioSelect.value === "ratio-16-9") {
+      width = 1280;
+      height = 720;
+    } else if (ratioSelect.value === "ratio-1-1") {
+      width = 720;
+      height = 720;
+    }
+
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+
+    // Capture canvas stream + video audio stream
+    const canvasStream = canvas.captureStream(30);
+    let combinedStream = canvasStream;
+
+    try {
+      const videoStream = videoPlayer.captureStream ? videoPlayer.captureStream() : null;
+      if (videoStream && videoStream.getAudioTracks().length > 0) {
+        combinedStream = new MediaStream([
+          ...canvasStream.getVideoTracks(),
+          ...videoStream.getAudioTracks()
+        ]);
+      }
+    } catch (e) {
+      // Fallback to video-only stream if audio capture blocked
+    }
+
+    const mimeType = MediaRecorder.isTypeSupported("video/webm;codecs=vp9")
+      ? "video/webm;codecs=vp9"
+      : "video/webm";
+
+    const recorder = new MediaRecorder(combinedStream, { mimeType });
+    const chunks = [];
+
+    recorder.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) chunks.push(e.data);
+    };
+
+    recorder.onstop = () => {
+      const blob = new Blob(chunks, { type: "video/webm" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${(state.title || "feeling-kk-recap").replace(/\s+/g, "-")}.webm`;
+      a.click();
+      URL.revokeObjectURL(url);
+
+      renderVideoBtn.disabled = false;
+      renderVideoBtn.textContent = "Download Video";
+      if (renderStatusEl) renderStatusEl.textContent = "Video Render ပြီးပါပြီ (Download ဆွဲပြီးပါပြီ)။";
+    };
+
+    renderVideoBtn.disabled = true;
+    renderVideoBtn.textContent = "Rendering...";
+    if (renderStatusEl) {
+      renderStatusEl.textContent = `Video ထုတ်နေပါသည် (${renderDuration.toFixed(1)}s)... ပြီးသည်အထိ စောင့်ပါ။`;
+    }
+
+    videoPlayer.pause();
+    videoPlayer.currentTime = 0;
+
+    recorder.start();
+    await videoPlayer.play();
+
+    function drawFrame() {
+      const t = videoPlayer.currentTime;
+
+      // Background fill
+      ctx.fillStyle = "#0b1120";
+      ctx.fillRect(0, 0, width, height);
+
+      // Fit video inside canvas
+      const vw = videoPlayer.videoWidth || width;
+      const vh = videoPlayer.videoHeight || height;
+      const scale = Math.min(width / vw, height / vh);
+      const drawW = vw * scale;
+      const drawH = vh * scale;
+      const drawX = (width - drawW) / 2;
+      const drawY = (height - drawH) / 2;
+
+      ctx.save();
+      if (mirrorToggle && mirrorToggle.checked) {
+        ctx.translate(width, 0);
+        ctx.scale(-1, 1);
+      }
+      ctx.drawImage(videoPlayer, drawX, drawY, drawW, drawH);
+      ctx.restore();
+
+      // Draw active subtitle
+      const activeLine = state.lines.find((l) => t >= l.start && t <= l.end);
+      if (activeLine && activeLine.text) {
+        const fontSize = Math.round((Number(subFontSize.value) || 20) * 1.6);
+        ctx.font = `bold ${fontSize}px sans-serif`;
+        ctx.textAlign = "center";
+
+        const text = activeLine.text.trim();
+        const maxTextWidth = width - 80;
+        const words = text.split(" ");
+        const wrapped = [];
+        let line = "";
+
+        for (const w of words) {
+          const test = line ? `${line} ${w}` : w;
+          if (ctx.measureText(test).width > maxTextWidth && line) {
+            wrapped.push(line);
+            line = w;
+          } else {
+            line = test;
+          }
+        }
+        if (line) wrapped.push(line);
+
+        const lineHeight = fontSize + 10;
+        const boxHeight = wrapped.length * lineHeight + 20;
+        let boxY = height * 0.78;
+        if (subPosition.value === "pos-center") boxY = height * 0.45;
+        if (subPosition.value === "pos-top") boxY = height * 0.1;
+
+        ctx.fillStyle = "rgba(0, 0, 0, 0.75)";
+        ctx.fillRect(30, boxY - fontSize, width - 60, boxHeight);
+
+        ctx.fillStyle = "#fde047";
+        wrapped.forEach((ln, idx) => {
+          ctx.fillText(ln, width / 2, boxY + idx * lineHeight);
+        });
+      }
+
+      if (t >= renderDuration || videoPlayer.ended) {
+        videoPlayer.pause();
+        recorder.stop();
+        return;
+      }
+
+      requestAnimationFrame(drawFrame);
+    }
+
+    drawFrame();
+  });
+}
+
   saveState();
 }
 
