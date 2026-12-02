@@ -10,6 +10,7 @@ let geminiKey = localStorage.getItem(KEYS.gemini) || "";
 
 let isCancelled = false;
 let elapsedTimer = null;
+let blurPreviewTimer = null;
 let renderedVideoBlob = null;
 let generatedLines = [];
 
@@ -33,7 +34,7 @@ function openEditorView() {
   settingsView.style.display = "none";
   progressView.style.display = "none";
   editorView.style.display = "block";
-  headerTitle.textContent = "Feeling KK Recap";
+  syncHeaderTitleWithMode();
 }
 
 toggleSettingsBtn.addEventListener("click", () => {
@@ -57,29 +58,14 @@ function refreshKeyUI() {
   openrouterKeyInput.value = openrouterKey;
   geminiKeyInput.value = geminiKey;
 
-  if (assemblyKey) {
-    aaiStatusBadge.textContent = "ထည့်ထားပြီး";
-    aaiStatusBadge.className = "badge badge-ok";
-  } else {
-    aaiStatusBadge.textContent = "လိုအပ်သည်";
-    aaiStatusBadge.className = "badge badge-warn";
-  }
+  aaiStatusBadge.textContent = assemblyKey ? "ထည့်ထားပြီး" : "လိုအပ်သည်";
+  aaiStatusBadge.className = assemblyKey ? "badge badge-ok" : "badge badge-warn";
 
-  if (openrouterKey) {
-    orStatusBadge.textContent = "ထည့်ထားပြီး";
-    orStatusBadge.className = "badge badge-ok";
-  } else {
-    orStatusBadge.textContent = "လိုအပ်သည်";
-    orStatusBadge.className = "badge badge-warn";
-  }
+  orStatusBadge.textContent = openrouterKey ? "ထည့်ထားပြီး" : "လိုအပ်သည်";
+  orStatusBadge.className = openrouterKey ? "badge badge-ok" : "badge badge-warn";
 
-  if (geminiKey) {
-    gemStatusBadge.textContent = "ထည့်ထားပြီး";
-    gemStatusBadge.className = "badge badge-ok";
-  } else {
-    gemStatusBadge.textContent = "မထည့်လည်းရ";
-    gemStatusBadge.className = "badge badge-opt";
-  }
+  gemStatusBadge.textContent = geminiKey ? "ထည့်ထားပြီး" : "မထည့်လည်းရ";
+  gemStatusBadge.className = geminiKey ? "badge badge-ok" : "badge badge-opt";
 }
 
 document.getElementById("saveAssemblyBtn").addEventListener("click", () => {
@@ -173,9 +159,10 @@ document.querySelectorAll(".tab-btn").forEach((btn) => {
 const videoFileInput = document.getElementById("videoFileInput");
 const videoPlayer = document.getElementById("videoPlayer");
 const stageContainer = document.getElementById("stageContainer");
-const blurBg = document.getElementById("blurBg");
+const blurCanvasBg = document.getElementById("blurCanvasBg");
 const subOverlay = document.getElementById("subOverlay");
 
+const recapMode = document.getElementById("recapMode");
 const ratioSelect = document.getElementById("ratioSelect");
 const videoSpeed = document.getElementById("videoSpeed");
 const videoSpeedVal = document.getElementById("videoSpeedVal");
@@ -184,6 +171,7 @@ const zoomVal = document.getElementById("zoomVal");
 const blurToggle = document.getElementById("blurToggle");
 const mirrorToggle = document.getElementById("mirrorToggle");
 
+const myanmarVoiceSelect = document.getElementById("myanmarVoiceSelect");
 const sourceLang = document.getElementById("sourceLang");
 const openrouterModel = document.getElementById("openrouterModel");
 const voiceRate = document.getElementById("voiceRate");
@@ -216,16 +204,39 @@ const elapsedTimeEl = document.getElementById("elapsedTime");
 const detailLog = document.getElementById("detailLog");
 const resultActions = document.getElementById("resultActions");
 
+function syncHeaderTitleWithMode() {
+  const modeLabel = recapMode.value || "AI Recap";
+  headerTitle.textContent = `Feeling KK Recap · ${modeLabel}`;
+  if (!postTitle.value.trim()) {
+    postTitle.placeholder = `${modeLabel} - Short title`;
+  }
+}
+
+function drawBlurredPreviewFrame() {
+  if (!blurToggle.checked || !videoPlayer.src || videoPlayer.readyState < 2) return;
+  const ctx = blurCanvasBg.getContext("2d");
+  blurCanvasBg.width = 180;
+  blurCanvasBg.height = 320;
+  ctx.filter = "blur(10px)";
+  ctx.drawImage(videoPlayer, -15, -15, blurCanvasBg.width + 30, blurCanvasBg.height + 30);
+}
+
 function updatePreviewTransforms() {
+  syncHeaderTitleWithMode();
   stageContainer.className = `stage ${ratioSelect.value}`;
-  blurBg.style.display = blurToggle.checked ? "block" : "none";
+  blurCanvasBg.style.display = blurToggle.checked ? "block" : "none";
+
   const speed = Number(videoSpeed.value) || 1.0;
   const zoom = Number(videoZoom.value) || 1.0;
   const flip = mirrorToggle.checked ? -1 : 1;
+
   videoSpeedVal.textContent = `${speed.toFixed(1)}x`;
   zoomVal.textContent = `${Math.round(zoom * 100)}%`;
+
   videoPlayer.playbackRate = speed;
-  videoPlayer.style.transform = `scale(${flip * zoom}, ${zoom})`;
+  const fitScale = blurToggle.checked ? 0.88 * zoom : zoom;
+  videoPlayer.style.transform = `scale(${flip * fitScale}, ${fitScale})`;
+  drawBlurredPreviewFrame();
 }
 
 function updateSubtitlePreview() {
@@ -236,6 +247,7 @@ function updateSubtitlePreview() {
   subOverlay.className = `sub-overlay ${subPosition.value}`;
 }
 
+recapMode.addEventListener("change", updatePreviewTransforms);
 ratioSelect.addEventListener("change", updatePreviewTransforms);
 videoSpeed.addEventListener("input", updatePreviewTransforms);
 videoZoom.addEventListener("input", updatePreviewTransforms);
@@ -254,23 +266,51 @@ videoFileInput.addEventListener("change", (e) => {
   const file = e.target.files[0];
   if (!file) return;
   videoPlayer.src = URL.createObjectURL(file);
-  progFileName.textContent = `${file.name} · Recap Pipeline`;
+  progFileName.textContent = `${file.name} · ${recapMode.value}`;
   updatePreviewTransforms();
 });
+
+videoPlayer.addEventListener("loadeddata", drawBlurredPreviewFrame);
+videoPlayer.addEventListener("seeked", drawBlurredPreviewFrame);
+videoPlayer.addEventListener("play", () => {
+  clearInterval(blurPreviewTimer);
+  blurPreviewTimer = setInterval(drawBlurredPreviewFrame, 200);
+});
+videoPlayer.addEventListener("pause", () => clearInterval(blurPreviewTimer));
 
 function speakMyanmar(text) {
   if (!("speechSynthesis" in window) || !text) return;
   window.speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
   u.lang = "my-MM";
-  u.rate = Number(voiceRate.value) || 1.0;
+
+  const voices = window.speechSynthesis.getVoices();
+  const myVoices = voices.filter((v) => v.lang.toLowerCase().startsWith("my"));
+  if (myVoices.length > 0) {
+    u.voice = myanmarVoiceSelect.value === "nila" && myVoices[1] ? myVoices[1] : myVoices[0];
+  }
+
+  const rate = Number(voiceRate.value) || 1.0;
   const pitchShift = Number(voicePitch.value) || 0;
-  u.pitch = Math.max(0.5, Math.min(1.8, 1.0 + pitchShift * 0.08));
+  let pitch = Math.max(0.5, Math.min(1.8, 1.0 + pitchShift * 0.08));
+
+  if (myanmarVoiceSelect.value === "thiha") {
+    pitch = Math.max(0.5, pitch - 0.12);
+  } else if (myanmarVoiceSelect.value === "nila") {
+    pitch = Math.min(1.8, pitch + 0.14);
+  }
+
+  u.rate = rate;
+  u.pitch = pitch;
   window.speechSynthesis.speak(u);
 }
 
 testVoiceBtn.addEventListener("click", () => {
-  speakMyanmar(scriptInput.value.trim() || "မင်္ဂလာပါ၊ ဇာတ်ကားအကျဉ်းချုပ်ကို စတင်ကြည့်ရှုလိုက်ရအောင်။");
+  const vLabel = myanmarVoiceSelect.value === "nila" ? "နီလာ" : "သီဟ";
+  const sample =
+    scriptInput.value.trim() ||
+    `မင်္ဂလာပါ၊ ဒါက ${vLabel} အသံနဲ့ ဇာတ်ကားအကျဉ်းချုပ် နမူနာ ဖြစ်ပါတယ်။`;
+  speakMyanmar(sample);
 });
 
 function logMsg(msg) {
@@ -289,58 +329,54 @@ function setStepState(stepIdx, percent, titleText) {
   });
 }
 
-// 1. AssemblyAI Transcribe
 async function transcribeWithAssemblyAI(file) {
   if (!assemblyKey || !file) return "";
-  logMsg("AssemblyAI သို့ Video/Audio ဖိုင် upload တင်နေသည်...");
+  logMsg("AssemblyAI သို့ ဖိုင် upload တင်နေသည်...");
   const uploadRes = await fetch("https://api.assemblyai.com/v2/upload", {
     method: "POST",
     headers: { Authorization: assemblyKey },
     body: file
   });
   const uploadData = await uploadRes.json();
-  if (!uploadData.upload_url) {
-    throw new Error("AssemblyAI upload မအောင်မြင်ပါ။");
-  }
+  if (!uploadData.upload_url) throw new Error("AssemblyAI upload မအောင်မြင်ပါ။");
 
   logMsg("စကားပြောကို စာသားအဖြစ် ပြောင်းနေသည်...");
   const createRes = await fetch("https://api.assemblyai.com/v2/transcript", {
     method: "POST",
-    headers: {
-      Authorization: assemblyKey,
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify({
-      audio_url: uploadData.upload_url,
-      language_code: sourceLang.value
-    })
+    headers: { Authorization: assemblyKey, "Content-Type": "application/json" },
+    body: JSON.stringify({ audio_url: uploadData.upload_url, language_code: sourceLang.value })
   });
-  const transcriptJob = await createRes.json();
-  const jobId = transcriptJob.id;
+  const job = await createRes.json();
 
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 60; i++) {
     if (isCancelled) return "";
     await new Promise((r) => setTimeout(r, 2500));
-    const pollRes = await fetch(`https://api.assemblyai.com/v2/transcript/${jobId}`, {
+    const pollRes = await fetch(`https://api.assemblyai.com/v2/transcript/${job.id}`, {
       headers: { Authorization: assemblyKey }
     });
     const pollData = await pollRes.json();
-    if (pollData.status === "completed") {
-      return pollData.text || "";
-    }
-    if (pollData.status === "error") {
-      throw new Error(pollData.error || "AssemblyAI error");
-    }
+    if (pollData.status === "completed") return pollData.text || "";
+    if (pollData.status === "error") throw new Error(pollData.error || "AssemblyAI error");
   }
   return "";
 }
 
-// 2. OpenRouter Myanmar Recap Script
 async function recapWithOpenRouter(sourceText) {
   if (!openrouterKey || !sourceText) return [];
   const model = (openrouterModel.value || "openrouter/free").trim();
-  const prompt = `Convert this transcript into an engaging Myanmar movie recap narration script.
-Return ONLY a JSON array of Myanmar strings, one short subtitle line per item:
+  const mode = recapMode.value || "AI Recap";
+
+  const styleGuide =
+    mode === "AI Story Recap"
+      ? "Write it like a gripping story recap with dramatic flow, emotional hook, and clear plot progression."
+      : mode === "Pro AI Recap"
+      ? "Write a sharp, high-retention movie recap narration with strong pacing."
+      : mode === "Subtitle Mode"
+      ? "Translate and clean up the spoken dialogue into concise subtitle lines."
+      : "Convert this transcript into a concise Myanmar movie recap narration script.";
+
+  const prompt = `${styleGuide}
+Return ONLY a JSON array of Myanmar subtitle strings:
 ["စာကြောင်း ၁", "စာကြောင်း ၂"]
 
 Transcript:
@@ -348,14 +384,8 @@ ${sourceText}`;
 
   const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
-    headers: {
-      Authorization: `Bearer ${openrouterKey}`,
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify({
-      model,
-      messages: [{ role: "user", content: prompt }]
-    })
+    headers: { Authorization: `Bearer ${openrouterKey}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }] })
   });
   const data = await res.json();
   const content = data?.choices?.[0]?.message?.content || "";
@@ -372,30 +402,6 @@ ${sourceText}`;
     .filter(Boolean);
 }
 
-// 3. Optional Gemini Meta (Title / Caption / Hashtag)
-async function generateMetaWithGemini(lines) {
-  if (!geminiKey || !lines.length) return;
-  try {
-    const prompt = `Based on this Myanmar recap script, give Title (max 30 chars, no emoji), Caption (1 line + 1 emoji), and 5 hashtags (no #fyp).
-Script: ${lines.join(" ")}`;
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }]
-        })
-      }
-    );
-    const data = await res.json();
-    const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-    if (txt && !postCaption.value) {
-      postCaption.value = txt.split("\n")[0].slice(0, 90);
-    }
-  } catch (e) {}
-}
-
 function formatSrtTime(sec) {
   const s = Math.max(0, Number(sec) || 0);
   const h = Math.floor(s / 3600);
@@ -406,7 +412,12 @@ function formatSrtTime(sec) {
   return `${p(h)}:${p(m)}:${p(rem)},${p(ms, 3)}`;
 }
 
-// ONE-CLICK START
+function getEffectiveTitle() {
+  const raw = (postTitle.value || "").trim() || "Feeling-KK-Recap";
+  const modeTag = recapMode.value.replace(/\s+/g, "-");
+  return `${raw}-${modeTag}`.replace(/\s+/g, "-");
+}
+
 oneClickStartBtn.addEventListener("click", async () => {
   if (!videoPlayer.src) {
     alert("အရင် Video ဖိုင်တစ်ခု ရွေးချယ်ပါ။");
@@ -421,6 +432,7 @@ oneClickStartBtn.addEventListener("click", async () => {
 
   editorView.style.display = "none";
   progressView.style.display = "block";
+  progFileName.textContent = `${videoFileInput.files[0]?.name || "video"} · ${recapMode.value}`;
 
   const startTime = Date.now();
   elapsedTimer = setInterval(() => {
@@ -433,29 +445,22 @@ oneClickStartBtn.addEventListener("click", async () => {
     const rawDur = videoPlayer.duration && isFinite(videoPlayer.duration) ? videoPlayer.duration : 15;
     const effectiveDur = rawDur / speed;
 
-    // Step 0
-    setStepState(0, 12, "Upload & Audio ပြင်ဆင်ခြင်း");
-    const file = videoFileInput.files[0];
-    logMsg(`Video duration: ${rawDur.toFixed(1)}s, Speed: ${speed}x`);
+    setStepState(0, 10, "Upload & Audio ပြင်ဆင်ခြင်း");
+    logMsg(`Mode: ${recapMode.value}, Duration: ${rawDur.toFixed(1)}s, Speed: ${speed}x, Blur: ${blurToggle.checked}`);
     if (isCancelled) return;
 
-    // Step 1: AssemblyAI
-    setStepState(1, 32, "AssemblyAI စာသားပြောင်း");
+    setStepState(1, 30, "AssemblyAI စာသားပြောင်း");
     let rawTranscript = scriptInput.value.trim();
+    const file = videoFileInput.files[0];
     if (!rawTranscript && assemblyKey && file) {
       rawTranscript = await transcribeWithAssemblyAI(file);
-      if (rawTranscript) {
-        scriptInput.value = rawTranscript;
-        logMsg("AssemblyAI မှ စာသားရရှိပါပြီ။");
-      }
+      if (rawTranscript) scriptInput.value = rawTranscript;
     }
     if (isCancelled) return;
 
-    // Step 2: OpenRouter Recap Translation
-    setStepState(2, 55, "OpenRouter မြန်မာ Recap ဘာသာပြန်");
+    setStepState(2, 52, "OpenRouter မြန်မာ Recap ဘာသာပြန်");
     let finalLines = [];
     if (openrouterKey && rawTranscript) {
-      logMsg(`OpenRouter (${openrouterModel.value}) ဖြင့် မြန်မာ Recap Script ထုတ်နေသည်...`);
       finalLines = await recapWithOpenRouter(rawTranscript);
     }
     if (!finalLines.length && rawTranscript) {
@@ -464,14 +469,12 @@ oneClickStartBtn.addEventListener("click", async () => {
     if (!finalLines.length) {
       const count = Math.max(2, Math.ceil(effectiveDur / 6));
       for (let i = 0; i < count; i++) {
-        finalLines.push(`Scene ${i + 1} ဇာတ်လမ်းအကျဉ်းချုပ်။`);
+        finalLines.push(`Scene ${i + 1} (${recapMode.value}) ဇာတ်လမ်းအကျဉ်းချုပ်။`);
       }
     }
-    await generateMetaWithGemini(finalLines);
     if (isCancelled) return;
 
-    // Step 3: Timeline Sync
-    setStepState(3, 75, "Timeline + Caption Sync");
+    setStepState(3, 70, "Timeline + Caption Sync");
     const totalChars = Math.max(1, finalLines.join(" ").length);
     let cursor = 0;
     generatedLines = finalLines.map((txt, idx) => {
@@ -481,15 +484,15 @@ oneClickStartBtn.addEventListener("click", async () => {
       cursor = Math.max(start + 1, end);
       return { start, end: cursor, text: txt };
     });
-    logMsg(`Subtitle line ${generatedLines.length} ကြောင်း Timeline ညှိပြီးပါပြီ။`);
+    logMsg(`Line ${generatedLines.length} ကြောင်း Timeline ချိန်ညှိပြီးပါပြီ။`);
 
-    // Step 4: Render Video
-    setStepState(4, 85, "ဗီဒီယို Render");
+    setStepState(4, 78, "ဗီဒီယို Render");
+    logMsg("Render စတင်နေပါသည် (ဗီဒီယိုအရှည်အလိုက် အချိန်ယူနိုင်ပါသည်)...");
     renderedVideoBlob = await renderRecapVideo(effectiveDur, speed);
     if (isCancelled) return;
 
     setStepState(5, 100, "ပြီးဆုံးပါပြီ!");
-    logMsg("Recap Video ပြီးဆုံးပါပြီ။ ဒေါင်းလုဒ်ဆွဲနိုင်ပါပြီ။");
+    logMsg("Recap Video Render ပြီးဆုံးပါပြီ။");
     clearInterval(elapsedTimer);
     cancelProcessBtn.style.display = "none";
     resultActions.style.display = "block";
@@ -501,17 +504,17 @@ oneClickStartBtn.addEventListener("click", async () => {
 
 function renderRecapVideo(effectiveDur, speed) {
   return new Promise(async (resolve) => {
-    let width = 720;
-    let height = 1280;
-    if (ratioSelect.value === "ratio-16-9") { width = 1280; height = 720; }
-    else if (ratioSelect.value === "ratio-1-1") { width = 720; height = 720; }
+    let width = 540;
+    let height = 960;
+    if (ratioSelect.value === "ratio-16-9") { width = 960; height = 540; }
+    else if (ratioSelect.value === "ratio-1-1") { width = 540; height = 540; }
 
     const canvas = document.createElement("canvas");
     canvas.width = width;
     canvas.height = height;
-    const ctx = canvas.getContext("2d");
+    const ctx = canvas.getContext("2d", { alpha: false });
 
-    const canvasStream = canvas.captureStream(30);
+    const canvasStream = canvas.captureStream(20);
     let combinedStream = canvasStream;
     try {
       const vStream = videoPlayer.captureStream ? videoPlayer.captureStream() : null;
@@ -520,7 +523,13 @@ function renderRecapVideo(effectiveDur, speed) {
       }
     } catch (e) {}
 
-    const recorder = new MediaRecorder(combinedStream, { mimeType: "video/webm" });
+    const recorder = new MediaRecorder(combinedStream, {
+      mimeType: MediaRecorder.isTypeSupported("video/webm;codecs=vp8")
+        ? "video/webm;codecs=vp8"
+        : "video/webm",
+      videoBitsPerSecond: 1500000
+    });
+
     const chunks = [];
     recorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
     recorder.onstop = () => resolve(new Blob(chunks, { type: "video/webm" }));
@@ -529,29 +538,47 @@ function renderRecapVideo(effectiveDur, speed) {
     videoPlayer.currentTime = 0;
     videoPlayer.playbackRate = speed;
 
-    let lastSpoken = -1;
-    recorder.start();
+    let finished = false;
+    const finishRender = () => {
+      if (finished) return;
+      finished = true;
+      videoPlayer.pause();
+      if (recorder.state !== "inactive") recorder.stop();
+    };
+
+    recorder.start(500);
     await videoPlayer.play();
 
     function draw() {
-      if (isCancelled) {
-        videoPlayer.pause();
-        recorder.stop();
+      if (isCancelled || finished) {
+        finishRender();
         return;
       }
 
       const currentElapsed = videoPlayer.currentTime / speed;
-      const pct = Math.min(99, Math.round(85 + (currentElapsed / effectiveDur) * 14));
+      const pct = Math.min(99, Math.round(78 + (currentElapsed / effectiveDur) * 21));
       progPercent.textContent = `${pct}%`;
       progressFill.style.width = `${pct}%`;
 
-      ctx.fillStyle = blurToggle.checked ? "#1e293b" : "#000000";
-      ctx.fillRect(0, 0, width, height);
-
       const vw = videoPlayer.videoWidth || width;
       const vh = videoPlayer.videoHeight || height;
+
+      ctx.save();
+      if (blurToggle.checked) {
+        ctx.filter = "blur(18px) brightness(0.7)";
+        const bgScale = Math.max(width / vw, height / vh) * 1.15;
+        const bgW = vw * bgScale;
+        const bgH = vh * bgScale;
+        ctx.drawImage(videoPlayer, (width - bgW) / 2, (height - bgH) / 2, bgW, bgH);
+      } else {
+        ctx.fillStyle = "#000000";
+        ctx.fillRect(0, 0, width, height);
+      }
+      ctx.restore();
+
       const zoom = Number(videoZoom.value) || 1.0;
-      const scale = Math.min(width / vw, height / vh) * zoom;
+      const fitFactor = blurToggle.checked ? 0.88 : 1.0;
+      const scale = Math.min(width / vw, height / vh) * zoom * fitFactor;
       const drawW = vw * scale;
       const drawH = vh * scale;
 
@@ -561,15 +588,9 @@ function renderRecapVideo(effectiveDur, speed) {
       ctx.drawImage(videoPlayer, -drawW / 2, -drawH / 2, drawW, drawH);
       ctx.restore();
 
-      const activeIdx = generatedLines.findIndex((l) => currentElapsed >= l.start && currentElapsed <= l.end);
-      if (activeIdx !== -1) {
-        const lineObj = generatedLines[activeIdx];
-        if (activeIdx !== lastSpoken) {
-          lastSpoken = activeIdx;
-          speakMyanmar(lineObj.text);
-        }
-
-        const fSize = Math.round((Number(subFontSize.value) || 20) * 1.6);
+      const activeLine = generatedLines.find((l) => currentElapsed >= l.start && currentElapsed <= l.end);
+      if (activeLine && activeLine.text) {
+        const fSize = Math.round((Number(subFontSize.value) || 20) * 1.4);
         ctx.font = `bold ${fSize}px sans-serif`;
         ctx.textAlign = "center";
 
@@ -580,23 +601,22 @@ function renderRecapVideo(effectiveDur, speed) {
         const op = Number(subBoxOpacity.value);
         if (op > 0) {
           ctx.fillStyle = `rgba(0, 0, 0, ${op})`;
-          ctx.fillRect(30, yPos - fSize, width - 60, fSize + 24);
+          ctx.fillRect(24, yPos - fSize, width - 48, fSize + 20);
         }
 
         ctx.fillStyle = subColor.value || "#fde047";
-        ctx.fillText(lineObj.text, width / 2, yPos);
+        ctx.fillText(activeLine.text, width / 2, yPos);
       }
 
       if (videoPlayer.ended || currentElapsed >= effectiveDur) {
-        videoPlayer.pause();
-        recorder.stop();
+        finishRender();
         return;
       }
 
       requestAnimationFrame(draw);
     }
 
-    draw();
+    requestAnimationFrame(draw);
   });
 }
 
@@ -605,7 +625,7 @@ downloadVideoResultBtn.addEventListener("click", () => {
   const url = URL.createObjectURL(renderedVideoBlob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `${(postTitle.value || "feeling-kk-recap").replace(/\s+/g, "-")}.webm`;
+  a.download = `${getEffectiveTitle()}.webm`;
   a.click();
   URL.revokeObjectURL(url);
 });
@@ -619,7 +639,7 @@ downloadSrtResultBtn.addEventListener("click", () => {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `${(postTitle.value || "feeling-kk-recap").replace(/\s+/g, "-")}.srt`;
+  a.download = `${getEffectiveTitle()}.srt`;
   a.click();
   URL.revokeObjectURL(url);
 });
