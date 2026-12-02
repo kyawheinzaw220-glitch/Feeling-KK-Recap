@@ -1,4 +1,4 @@
-const STORAGE_KEY = "feeling_kk_recap_v2";
+const STORAGE_KEY = "feeling_kk_recap_full_auto_v1";
 let state = loadState();
 
 const sourceUrlEl = document.getElementById("sourceUrl");
@@ -18,17 +18,23 @@ const hashtagWarningEl = document.getElementById("hashtagWarning");
 
 const startSecEl = document.getElementById("startSec");
 const endSecEl = document.getElementById("endSec");
-const durationSecEl = document.getElementById("durationSec");
+const speechLangEl = document.getElementById("speechLang");
 const narrationTextEl = document.getElementById("narrationText");
+
+const fullAutoBtn = document.getElementById("fullAutoBtn");
+const listenVideoBtn = document.getElementById("listenVideoBtn");
+const playSyncedBtn = document.getElementById("playSyncedBtn");
 const addLineBtn = document.getElementById("addLineBtn");
-const previewVoiceBtn = document.getElementById("previewVoiceBtn");
-const autoChainBtn = document.getElementById("autoChainBtn");
 
 const totalDurationDisplayEl = document.getElementById("totalDurationDisplay");
 const linesListEl = document.getElementById("linesList");
 const exportSrtBtn = document.getElementById("exportSrtBtn");
 const copyAllBtn = document.getElementById("copyAllBtn");
 const exportJsonBtn = document.getElementById("exportJsonBtn");
+
+let syncTimerId = null;
+let lastSpokenIndex = -1;
+let activeRecognizer = null;
 
 function loadState() {
   const saved = localStorage.getItem(STORAGE_KEY);
@@ -37,7 +43,7 @@ function loadState() {
     sourceUrl: "",
     title: "",
     caption: "",
-    hashtags: "",
+    hashtags: "#movierecap #shortdrama #cinema #story #film",
     lines: []
   };
 }
@@ -47,7 +53,7 @@ function saveState() {
 }
 
 function validateHashtags(text) {
-  if (text.toLowerCase().includes("#fyp")) {
+  if ((text || "").toLowerCase().includes("#fyp")) {
     hashtagWarningEl.textContent = "(#fyp မထည့်ပါနှင့်)";
   } else {
     hashtagWarningEl.textContent = "";
@@ -56,185 +62,21 @@ function validateHashtags(text) {
 
 function syncInputs() {
   sourceUrlEl.value = state.sourceUrl || "";
-  postTitleEl.value = state.title || "";
-  titleCountEl.textContent = (state.title || "").length;
+  postTitleEl.value = (state.title || "").slice(0, 30);
+  titleCountEl.textContent = postTitleEl.value.length;
   postCaptionEl.value = state.caption || "";
   postHashtagsEl.value = state.hashtags || "";
   validateHashtags(state.hashtags || "");
 }
 
-// Video Upload & Live Sync
-videoFileInputEl.addEventListener("change", (e) => {
-  const file = e.target.files[0];
-  if (!file) return;
-  const url = URL.createObjectURL(file);
-  videoPlayerEl.src = url;
-  videoWrapperEl.style.display = "block";
-});
-
-videoPlayerEl.addEventListener("timeupdate", () => {
-  const t = videoPlayerEl.currentTime;
-  currentTimeDisplayEl.textContent = `${t.toFixed(2)}s`;
-
-  const activeLine = state.lines.find((l) => t >= l.start && t <= l.end);
-  liveSubtitleEl.textContent = activeLine ? activeLine.text : "";
-});
-
-captureStartBtn.addEventListener("click", () => {
-  const t = Number(videoPlayerEl.currentTime.toFixed(2));
-  startSecEl.value = t;
-  const dur = Number(durationSecEl.value) || 4;
-  endSecEl.value = (t + dur).toFixed(2);
-});
-
-captureEndBtn.addEventListener("click", () => {
-  const t = Number(videoPlayerEl.currentTime.toFixed(2));
-  endSecEl.value = t;
-  const start = Number(startSecEl.value) || 0;
-  if (t > start) {
-    durationSecEl.value = (t - start).toFixed(2);
-  }
-});
-
-// Metadata Listeners
-sourceUrlEl.addEventListener("input", () => {
-  state.sourceUrl = sourceUrlEl.value;
-  saveState();
-});
-
-postTitleEl.addEventListener("input", () => {
-  state.title = postTitleEl.value;
-  titleCountEl.textContent = state.title.length;
-  saveState();
-});
-
-postCaptionEl.addEventListener("input", () => {
-  state.caption = postCaptionEl.value;
-  saveState();
-});
-
-postHashtagsEl.addEventListener("input", () => {
-  state.hashtags = postHashtagsEl.value;
-  validateHashtags(state.hashtags);
-  saveState();
-});
-
-// Add Line
-addLineBtn.addEventListener("click", () => {
-  const text = narrationTextEl.value.trim();
-  if (!text) return;
-
-  const lastEnd = state.lines.length > 0 ? state.lines[state.lines.length - 1].end : 0;
-  const start = startSecEl.value !== "" ? Number(startSecEl.value) : lastEnd;
-  const dur = Math.max(0.5, Number(durationSecEl.value) || 4);
-  const end = endSecEl.value !== "" && Number(endSecEl.value) > start
-    ? Number(endSecEl.value)
-    : Number((start + dur).toFixed(2));
-
-  state.lines.push({
-    start,
-    end,
-    duration: Number((end - start).toFixed(2)),
-    text
-  });
-
-  narrationTextEl.value = "";
-  startSecEl.value = end;
-  endSecEl.value = (end + dur).toFixed(2);
-
-  saveState();
-  renderLines();
-});
-
-// Auto-Sync All Times sequentially
-autoChainBtn.addEventListener("click", () => {
-  let cursor = 0;
-  state.lines = state.lines.map((item) => {
-    const dur = Math.max(0.5, Number(item.duration) || 4);
-    const start = Number(cursor.toFixed(2));
-    const end = Number((cursor + dur).toFixed(2));
-    cursor = end;
-    return { ...item, start, end, duration: dur };
-  });
-  saveState();
-  renderLines();
-});
-
-// Browser TTS Voice Preview
 function speakText(text) {
-  if (!("speechSynthesis" in window)) {
-    alert("ဒီ Browser မှာ TTS Voice မရနိုင်ပါ။");
-    return;
-  }
+  if (!("speechSynthesis" in window) || !text) return;
   window.speechSynthesis.cancel();
   const utter = new SpeechSynthesisUtterance(text);
   utter.rate = 1.0;
   window.speechSynthesis.speak(utter);
 }
 
-previewVoiceBtn.addEventListener("click", () => {
-  const text = narrationTextEl.value.trim();
-  if (text) speakText(text);
-});
-
-function escapeHtml(str) {
-  return str
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
-}
-
-function renderLines() {
-  linesListEl.innerHTML = "";
-  const totalSec = state.lines.reduce((acc, l) => acc + (Number(l.duration) || 0), 0);
-  totalDurationDisplayEl.textContent = `${totalSec.toFixed(1)}s`;
-
-  if (state.lines.length === 0) {
-    linesListEl.innerHTML = "<p style='color:#94a3b8'>Script line မထည့်ရသေးပါ။</p>";
-    return;
-  }
-
-  state.lines.forEach((item, index) => {
-    const div = document.createElement("div");
-    div.className = "line-item";
-    div.innerHTML = `
-      <div class="line-meta">#${index + 1} | ${item.start.toFixed(2)}s → ${item.end.toFixed(2)}s (${item.duration.toFixed(1)}s)</div>
-      <div>${escapeHtml(item.text)}</div>
-      <div class="line-actions">
-        <button type="button" onclick="seekVideo(${item.start})">Play Video At</button>
-        <button type="button" class="secondary" onclick="speakLine(${index})">Voice</button>
-        <button type="button" class="secondary" onclick="copySingleLine(${index})">Copy</button>
-        <button type="button" class="secondary" onclick="deleteLine(${index})">Delete</button>
-      </div>
-    `;
-    linesListEl.appendChild(div);
-  });
-}
-
-window.seekVideo = function (sec) {
-  if (videoPlayerEl.src) {
-    videoPlayerEl.currentTime = sec;
-    videoPlayerEl.play();
-  }
-};
-
-window.speakLine = function (index) {
-  const text = state.lines[index]?.text;
-  if (text) speakText(text);
-};
-
-window.copySingleLine = function (index) {
-  const text = state.lines[index]?.text || "";
-  navigator.clipboard.writeText(text);
-};
-
-window.deleteLine = function (index) {
-  state.lines.splice(index, 1);
-  saveState();
-  renderLines();
-};
-
-// SRT Generator
 function formatSrtTime(totalSeconds) {
   const safeSec = Math.max(0, Number(totalSeconds) || 0);
   const hours = Math.floor(safeSec / 3600);
@@ -246,58 +88,34 @@ function formatSrtTime(totalSeconds) {
   return `${pad(hours)}:${pad(minutes)}:${pad(seconds)},${pad(milliseconds, 3)}`;
 }
 
-exportSrtBtn.addEventListener("click", () => {
-  if (state.lines.length === 0) return;
-
-  const srtContent = state.lines
-    .map((item, idx) => {
-      return [
-        idx + 1,
-        `${formatSrtTime(item.start)} --> ${formatSrtTime(item.end)}`,
-        item.text.trim(),
-        ""
-      ].join("\n");
-    })
+function downloadSrt(lines) {
+  if (!lines || lines.length === 0) return;
+  const srtContent = lines
+    .map((item, idx) => [
+      idx + 1,
+      `${formatSrtTime(item.start)} --> ${formatSrtTime(item.end)}`,
+      (item.text || "").trim(),
+      ""
+    ].join("\n"))
     .join("\n");
 
   const blob = new Blob([srtContent], { type: "text/plain;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `${(state.title || "feeling-kk-recap").replace(/\s+/g, "-")}.srt`;
+  a.download = `${(state.title || "feeling-kk-recap").trim().replace(/\s+/g, "-") || "feeling-kk-recap"}.srt`;
   a.click();
   URL.revokeObjectURL(url);
-});
+}
 
-copyAllBtn.addEventListener("click", () => {
-  const formatted = [
-    `Title: ${state.title}`,
-    `Caption: ${state.caption}`,
-    `Hashtags: ${state.hashtags}`,
-    "",
-    ...state.lines.map((l, i) => `${i + 1}. [${l.start.toFixed(1)}s - ${l.end.toFixed(1)}s] ${l.text}`)
-  ].join("\n");
+function estimateSpeechSeconds(text, minSec = 2.5, maxSec = 7.0) {
+  const clean = (text || "").trim();
+  if (!clean) return minSec;
+  const rawSec = clean.length / 11 + 1.0;
+  return Number(Math.min(maxSec, Math.max(minSec, rawSec)).toFixed(2));
+}
 
-  navigator.clipboard.writeText(formatted);
-});
-
-exportJsonBtn.addEventListener("click", () => {
-  const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = "feeling-kk-recap.json";
-  a.click();
-  URL.revokeObjectURL(url);
-});
-
-syncInputs();
-renderLines();
-// --- AUTO SCENE SCANNER & AUTO SCRIPT GENERATOR ---
-const autoScriptBtn = document.getElementById("autoScriptBtn");
-const scanScenesBtn = document.getElementById("scanScenesBtn");
-
-function extractVideoFrames(videoEl, sampleCount = 12) {
+function extractVideoFrames(videoEl, sampleCount = 16) {
   return new Promise((resolve) => {
     const duration = videoEl.duration;
     if (!duration || !isFinite(duration)) {
@@ -332,19 +150,14 @@ function extractVideoFrames(videoEl, sampleCount = 12) {
     function onSeeked() {
       ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
       const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-
-      // Average brightness calculation
       let sum = 0;
       for (let i = 0; i < data.length; i += 4) {
         sum += (data[i] + data[i + 1] + data[i + 2]) / 3;
       }
-      const avgBrightness = sum / (canvas.width * canvas.height);
-
       frames.push({
         time: times[idx],
-        brightness: avgBrightness
+        brightness: sum / (canvas.width * canvas.height)
       });
-
       idx++;
       captureNext();
     }
@@ -361,7 +174,8 @@ function extractVideoFrames(videoEl, sampleCount = 12) {
 
 function detectSceneSegments(frames, duration) {
   if (!frames || frames.length === 0) {
-    return [{ start: 0, end: Math.min(10, duration || 10), sceneNo: 1 }];
+    const end = duration && isFinite(duration) ? Number(duration.toFixed(2)) : 15;
+    return [{ start: 0, end, sceneNo: 1 }];
   }
 
   const segments = [];
@@ -372,7 +186,7 @@ function detectSceneSegments(frames, duration) {
     const diff = Math.abs(frames[i].brightness - frames[i - 1].brightness);
     if (diff > 18) {
       const end = frames[i].time;
-      if (end - start >= 1.5) {
+      if (end - start >= 2.0) {
         segments.push({ start, end, sceneNo: sceneNo++ });
         start = end;
       }
@@ -384,94 +198,332 @@ function detectSceneSegments(frames, duration) {
     segments.push({ start, end: finalEnd, sceneNo: sceneNo++ });
   }
 
-  return segments.length > 0
-    ? segments
-    : [{ start: 0, end: finalEnd, sceneNo: 1 }];
+  return segments.length > 0 ? segments : [{ start: 0, end: finalEnd, sceneNo: 1 }];
 }
 
-function trySpeechRecognition(onResultCallback, onEndCallback) {
-  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SpeechRec) {
-    onEndCallback(null);
-    return;
+function autoFillMetadata(sceneCount, totalSec) {
+  if (!state.title) {
+    state.title = "Hidden Twist Recap".slice(0, 30);
+  }
+  if (!state.caption) {
+    state.caption = `Watch till the end (${Math.round(totalSec)}s, ${sceneCount} scenes) 🔥`;
+  }
+  if (!state.hashtags || state.hashtags.toLowerCase().includes("#fyp")) {
+    state.hashtags = "#movierecap #shortdrama #cinema #story #film";
+  }
+  syncInputs();
+}
+
+async function runFullAutoPipeline() {
+  const hasVideo = Boolean(videoPlayerEl.src && videoPlayerEl.duration && isFinite(videoPlayerEl.duration));
+  const duration = hasVideo ? videoPlayerEl.duration : 24;
+
+  let segments = [];
+  if (hasVideo) {
+    const frames = await extractVideoFrames(videoPlayerEl, 16);
+    segments = detectSceneSegments(frames, duration);
+  } else {
+    const chunk = 6;
+    const count = Math.max(1, Math.ceil(duration / chunk));
+    for (let i = 0; i < count; i++) {
+      segments.push({
+        start: Number((i * chunk).toFixed(2)),
+        end: Number(Math.min(duration, (i + 1) * chunk).toFixed(2)),
+        sceneNo: i + 1
+      });
+    }
   }
 
-  try {
-    const rec = new SpeechRec();
-    rec.lang = "en-US";
-    rec.interimResults = false;
-    rec.maxAlternatives = 1;
+  let cursor = 0;
+  const generatedLines = segments.map((seg) => {
+    const text = `Scene ${seg.sceneNo} (${seg.start.toFixed(1)}s-${seg.end.toFixed(1)}s) auto recap narration.`;
+    const span = Math.max(2.0, seg.end - seg.start);
+    const neededDur = estimateSpeechSeconds(text, 2.5, Math.min(7.5, span));
 
-    let transcript = "";
+    const start = Number(Math.max(cursor, seg.start).toFixed(2));
+    const end = Number(Math.min(duration, Math.max(start + neededDur, seg.end)).toFixed(2));
+    const safeEnd = end > start ? end : Number((start + 2.5).toFixed(2));
+    cursor = safeEnd;
+
+    return {
+      start,
+      end: safeEnd,
+      duration: Number((safeEnd - start).toFixed(2)),
+      text
+    };
+  });
+
+  state.lines = generatedLines;
+  autoFillMetadata(generatedLines.length, cursor);
+  saveState();
+  renderLines();
+  downloadSrt(state.lines);
+}
+
+// Auto listen via Web Speech API while video plays
+if (listenVideoBtn) {
+  listenVideoBtn.addEventListener("click", () => {
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      alert("ဒီ Browser မှာ Speech Recognition မရနိုင်ပါ။ Full Auto ခလုတ်ကို သုံးပါ။");
+      return;
+    }
+
+    if (activeRecognizer) {
+      activeRecognizer.stop();
+      activeRecognizer = null;
+      listenVideoBtn.textContent = "Auto Listen Audio";
+      return;
+    }
+
+    const rec = new SpeechRec();
+    rec.lang = (speechLangEl.value || "en-US").trim();
+    rec.continuous = true;
+    rec.interimResults = false;
+
     rec.onresult = (event) => {
       for (let i = event.resultIndex; i < event.results.length; i++) {
-        transcript += event.results[i][0].transcript + " ";
+        if (event.results[i].isFinal) {
+          const spoken = event.results[i][0].transcript.trim();
+          if (!spoken) continue;
+          const now = Number((videoPlayerEl.currentTime || 0).toFixed(2));
+          const dur = estimateSpeechSeconds(spoken, 2.0, 7.0);
+          state.lines.push({
+            start: now,
+            end: Number((now + dur).toFixed(2)),
+            duration: dur,
+            text: spoken
+          });
+          saveState();
+          renderLines();
+        }
       }
     };
 
-    rec.onerror = () => onEndCallback(transcript.trim() || null);
-    rec.onend = () => onEndCallback(transcript.trim() || null);
+    rec.onend = () => {
+      activeRecognizer = null;
+      listenVideoBtn.textContent = "Auto Listen Audio";
+    };
 
+    activeRecognizer = rec;
+    listenVideoBtn.textContent = "Listening... (Tap to Stop)";
     rec.start();
-    setTimeout(() => {
-      try { rec.stop(); } catch (e) {}
-    }, 4000);
-  } catch (e) {
-    onEndCallback(null);
+    if (videoPlayerEl.src && videoPlayerEl.paused) {
+      videoPlayerEl.play();
+    }
+  });
+}
+
+if (fullAutoBtn) {
+  fullAutoBtn.addEventListener("click", async () => {
+    const oldText = fullAutoBtn.textContent;
+    fullAutoBtn.disabled = true;
+    fullAutoBtn.textContent = "Auto Running...";
+    try {
+      await runFullAutoPipeline();
+      fullAutoBtn.textContent = "Auto Done + SRT Saved!";
+    } catch (e) {
+      alert("Auto လုပ်ဆောင်ရာတွင် အမှားဖြစ်သွားပါသည်။");
+    } finally {
+      setTimeout(() => {
+        fullAutoBtn.disabled = false;
+        fullAutoBtn.textContent = oldText;
+      }, 1500);
+    }
+  });
+}
+
+if (playSyncedBtn) {
+  playSyncedBtn.addEventListener("click", () => {
+    if (!videoPlayerEl.src) {
+      alert("အရင် Video ဖိုင်တစ်ခု တင်ပါ။");
+      return;
+    }
+    if (state.lines.length === 0) {
+      alert("Script line များ မရှိသေးပါ။");
+      return;
+    }
+
+    lastSpokenIndex = -1;
+    videoPlayerEl.currentTime = state.lines[0].start || 0;
+    videoPlayerEl.play();
+
+    if (syncTimerId) clearInterval(syncTimerId);
+    syncTimerId = setInterval(() => {
+      if (videoPlayerEl.ended) {
+        clearInterval(syncTimerId);
+        syncTimerId = null;
+        return;
+      }
+      if (videoPlayerEl.paused) return;
+
+      const t = videoPlayerEl.currentTime;
+      const idx = state.lines.findIndex((l) => t >= l.start && t <= l.end);
+      if (idx !== -1) {
+        liveSubtitleEl.textContent = state.lines[idx].text;
+        if (idx !== lastSpokenIndex) {
+          lastSpokenIndex = idx;
+          speakText(state.lines[idx].text);
+        }
+      } else {
+        liveSubtitleEl.textContent = "";
+      }
+    }, 250);
+  });
+}
+
+videoFileInputEl.addEventListener("change", (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  videoPlayerEl.src = URL.createObjectURL(file);
+  videoWrapperEl.style.display = "block";
+});
+
+videoPlayerEl.addEventListener("timeupdate", () => {
+  const t = videoPlayerEl.currentTime;
+  currentTimeDisplayEl.textContent = `${t.toFixed(2)}s`;
+  const active = state.lines.find((l) => t >= l.start && t <= l.end);
+  liveSubtitleEl.textContent = active ? active.text : "";
+});
+
+captureStartBtn.addEventListener("click", () => {
+  const t = Number(videoPlayerEl.currentTime.toFixed(2));
+  startSecEl.value = t;
+  if (!endSecEl.value || Number(endSecEl.value) <= t) {
+    endSecEl.value = (t + 4).toFixed(2);
   }
+});
+
+captureEndBtn.addEventListener("click", () => {
+  endSecEl.value = Number(videoPlayerEl.currentTime.toFixed(2));
+});
+
+sourceUrlEl.addEventListener("input", () => {
+  state.sourceUrl = sourceUrlEl.value;
+  saveState();
+});
+
+postTitleEl.addEventListener("input", () => {
+  state.title = postTitleEl.value.slice(0, 30);
+  titleCountEl.textContent = state.title.length;
+  saveState();
+});
+
+postCaptionEl.addEventListener("input", () => {
+  state.caption = postCaptionEl.value;
+  saveState();
+});
+
+postHashtagsEl.addEventListener("input", () => {
+  state.hashtags = postHashtagsEl.value;
+  validateHashtags(state.hashtags);
+  saveState();
+});
+
+addLineBtn.addEventListener("click", () => {
+  const text = narrationTextEl.value.trim();
+  if (!text) return;
+
+  const lastEnd = state.lines.length > 0 ? state.lines[state.lines.length - 1].end : 0;
+  const start = startSecEl.value !== "" ? Number(startSecEl.value) : lastEnd;
+  const end = endSecEl.value !== "" && Number(endSecEl.value) > start
+    ? Number(endSecEl.value)
+    : Number((start + estimateSpeechSeconds(text)).toFixed(2));
+
+  state.lines.push({
+    start,
+    end,
+    duration: Number((end - start).toFixed(2)),
+    text
+  });
+
+  narrationTextEl.value = "";
+  startSecEl.value = end;
+  endSecEl.value = (end + 4).toFixed(2);
+  saveState();
+  renderLines();
+});
+
+function escapeHtml(str) {
+  return (str || "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
 }
 
-if (scanScenesBtn) {
-  scanScenesBtn.addEventListener("click", async () => {
-    if (!videoPlayerEl.src) {
-      alert("အရင် Video ဖိုင်တစ်ခု တင်ပါ။");
-      return;
-    }
-    scanScenesBtn.textContent = "Scanning Scenes...";
-    const frames = await extractVideoFrames(videoPlayerEl, 12);
-    const segments = detectSceneSegments(frames, videoPlayerEl.duration);
+function renderLines() {
+  linesListEl.innerHTML = "";
+  const totalSec = state.lines.reduce((acc, l) => acc + (Number(l.duration) || 0), 0);
+  totalDurationDisplayEl.textContent = `${totalSec.toFixed(1)}s`;
 
-    state.lines = segments.map((seg) => ({
-      start: Number(seg.start.toFixed(2)),
-      end: Number(seg.end.toFixed(2)),
-      duration: Number(Math.max(0.5, seg.end - seg.start).toFixed(2)),
-      text: `Scene ${seg.sceneNo} (${seg.start.toFixed(1)}s - ${seg.end.toFixed(1)}s): ဒီမြင်ကွင်းအတွက် Recap narration ထည့်ပါ။`
-    }));
+  if (state.lines.length === 0) {
+    linesListEl.innerHTML = "<p style='color:#94a3b8'>Script line မထည့်ရသေးပါ။</p>";
+    return;
+  }
 
-    saveState();
-    renderLines();
-    scanScenesBtn.textContent = "Scan Video Scenes";
+  state.lines.forEach((item, index) => {
+    const div = document.createElement("div");
+    div.className = "line-item";
+    div.innerHTML = `
+      <div class="line-meta">#${index + 1} | ${Number(item.start).toFixed(2)}s → ${Number(item.end).toFixed(2)}s (${Number(item.duration).toFixed(1)}s)</div>
+      <div>${escapeHtml(item.text)}</div>
+      <div class="line-actions">
+        <button type="button" onclick="seekVideo(${item.start})">Play At</button>
+        <button type="button" class="secondary" onclick="speakLine(${index})">Voice</button>
+        <button type="button" class="secondary" onclick="copySingleLine(${index})">Copy</button>
+        <button type="button" class="secondary" onclick="deleteLine(${index})">Delete</button>
+      </div>
+    `;
+    linesListEl.appendChild(div);
   });
 }
 
-if (autoScriptBtn) {
-  autoScriptBtn.addEventListener("click", async () => {
-    if (!videoPlayerEl.src) {
-      alert("အရင် Video ဖိုင်တစ်ခု တင်ပါ။");
-      return;
-    }
+window.seekVideo = function (sec) {
+  if (videoPlayerEl.src) {
+    videoPlayerEl.currentTime = sec;
+    videoPlayerEl.play();
+  }
+};
 
-    autoScriptBtn.textContent = "Reading Audio & Scenes...";
-    const frames = await extractVideoFrames(videoPlayerEl, 12);
-    const segments = detectSceneSegments(frames, videoPlayerEl.duration);
+window.speakLine = function (index) {
+  const text = state.lines[index]?.text;
+  if (text) speakText(text);
+};
 
-    trySpeechRecognition(null, (heardText) => {
-      state.lines = segments.map((seg, i) => {
-        const baseDraft = heardText
-          ? `[Audio: ${heardText.slice(0, 60)}...] Scene ${seg.sceneNo} narration draft.`
-          : `Scene ${seg.sceneNo} (${seg.start.toFixed(1)}s - ${seg.end.toFixed(1)}s) အတွက် Recap script draft.`;
+window.copySingleLine = function (index) {
+  const text = state.lines[index]?.text || "";
+  navigator.clipboard.writeText(text);
+};
 
-        return {
-          start: Number(seg.start.toFixed(2)),
-          end: Number(seg.end.toFixed(2)),
-          duration: Number(Math.max(0.5, seg.end - seg.start).toFixed(2)),
-          text: i === 0 && heardText ? `${heardText} — ${baseDraft}` : baseDraft
-        };
-      });
+window.deleteLine = function (index) {
+  state.lines.splice(index, 1);
+  saveState();
+  renderLines();
+};
 
-      saveState();
-      renderLines();
-      autoScriptBtn.textContent = "Auto Script (Audio + Scene)";
-    });
-  });
-}
+exportSrtBtn.addEventListener("click", () => downloadSrt(state.lines));
+
+copyAllBtn.addEventListener("click", () => {
+  const formatted = [
+    `Title: ${state.title}`,
+    `Caption: ${state.caption}`,
+    `Hashtags: ${state.hashtags}`,
+    "",
+    ...state.lines.map((l, i) => `${i + 1}. [${Number(l.start).toFixed(1)}s - ${Number(l.end).toFixed(1)}s] ${l.text}`)
+  ].join("\n");
+
+  navigator.clipboard.writeText(formatted);
+});
+
+exportJsonBtn.addEventListener("click", () => {
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "feeling-kk-recap.json";
+  a.click();
+  URL.revokeObjectURL(url);
+});
+
+syncInputs();
+renderLines();
