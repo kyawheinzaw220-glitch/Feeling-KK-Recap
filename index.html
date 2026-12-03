@@ -26,6 +26,20 @@
 
         <div class="key-card">
           <div class="key-head">
+            <strong>Groq Key (Whisper အမြန် စာသားပြောင်း)</strong>
+            <span id="groqStatusBadge" class="badge badge-opt">မထည့်လည်းရ</span>
+          </div>
+          <p class="small-note">console.groq.com မှာ API key ယူပြီး "gsk_..." key ကို ထည့်ပါ (24MB အောက် ဖိုင်များအတွက် မြန်ဆန်ပါသည်)။</p>
+          <input type="password" id="groqKeyInput" placeholder="gsk_..." />
+          <div class="btn-row">
+            <button type="button" id="saveGroqBtn" class="btn-primary">သိမ်းမည်</button>
+            <button type="button" id="testGroqBtn" class="btn-light">စစ်ကြည့်မယ်</button>
+            <button type="button" id="delGroqBtn" class="btn-danger-text">ဖျက်မယ်</button>
+          </div>
+        </div>
+
+        <div class="key-card">
+          <div class="key-head">
             <strong>AssemblyAI Key (စကားပြောကို စာသားပြောင်း)</strong>
             <span id="aaiStatusBadge" class="badge badge-warn">လိုအပ်သည်</span>
           </div>
@@ -54,10 +68,10 @@
 
         <div class="key-card">
           <div class="key-head">
-            <strong>Gemini Key (Caption · Hashtag · Title)</strong>
+            <strong>Gemini Key (Transcribe Fallback · Caption)</strong>
             <span id="gemStatusBadge" class="badge badge-opt">မထည့်လည်းရ</span>
           </div>
-          <p class="small-note">ထည့်ထားရင် Title / Caption / Hashtag တွေကိုပါ AI နဲ့ ထုတ်ပေးနိုင်ပါတယ်။</p>
+          <p class="small-note">Groq / AssemblyAI မရနိုင်သည့် ဖိုင်သေးများကို နားထောင်စာသားပြောင်းရန် သုံးနိုင်ပါသည်။</p>
           <input type="password" id="geminiKeyInput" placeholder="AIzaSy..." />
           <div class="btn-row">
             <button type="button" id="saveGeminiBtn" class="btn-primary">သိမ်းမည်</button>
@@ -134,7 +148,8 @@
           <div>
             <label>မြန်မာအသံ ရွေးချယ်မှု:</label>
             <select id="myanmarVoiceSelect">
-              <option value="thiha" selected>သီဟ (ကျား · မြန်မာ)</option>
+              <option value="boy" selected>ယောက်ျားလေး (သီဟ)</option>
+              <option value="thiha">သီဟ (ကျား · မြန်မာ)</option>
               <option value="nila">နီလာ (မ · မြန်မာ)</option>
             </select>
           </div>
@@ -235,7 +250,7 @@
 
       <ul class="step-list" id="stepList">
         <li data-step="0">Upload & Audio ပြင်ဆင်ခြင်း</li>
-        <li data-step="1">AssemblyAI စာသားပြောင်း</li>
+        <li data-step="1">AI စာသားပြောင်း (Groq / AssemblyAI / Gemini)</li>
         <li data-step="2">OpenRouter မြန်မာ Recap ဘာသာပြန်</li>
         <li data-step="3">Timeline + Caption Sync</li>
         <li data-step="4">ဗီဒီယို Render</li>
@@ -263,3 +278,4 @@
   <script src="app.js"></script>
 </body>
 </html>
+
