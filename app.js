@@ -1,9 +1,11 @@
 const KEYS = {
+  groq: "feeling_kk_groq_key",
   assembly: "feeling_kk_assembly_key",
   openrouter: "feeling_kk_openrouter_key",
   gemini: "feeling_kk_gemini_key"
 };
 
+let groqKey = localStorage.getItem(KEYS.groq) || "";
 let assemblyKey = localStorage.getItem(KEYS.assembly) || "";
 let openrouterKey = localStorage.getItem(KEYS.openrouter) || "";
 let geminiKey = localStorage.getItem(KEYS.gemini) || "";
@@ -13,6 +15,7 @@ let elapsedTimer = null;
 let blurPreviewTimer = null;
 let renderedVideoBlob = null;
 let generatedLines = [];
+let currentNarrationAudio = null;
 
 // Views & Navigation
 const toggleSettingsBtn = document.getElementById("toggleSettingsBtn");
@@ -45,18 +48,24 @@ ownKeyTopBtn.addEventListener("click", openSettingsView);
 backFromSettingsBtn.addEventListener("click", openEditorView);
 
 // Key Inputs & Badges
+const groqKeyInput = document.getElementById("groqKeyInput");
 const assemblyKeyInput = document.getElementById("assemblyKeyInput");
 const openrouterKeyInput = document.getElementById("openrouterKeyInput");
 const geminiKeyInput = document.getElementById("geminiKeyInput");
 
+const groqStatusBadge = document.getElementById("groqStatusBadge");
 const aaiStatusBadge = document.getElementById("aaiStatusBadge");
 const orStatusBadge = document.getElementById("orStatusBadge");
 const gemStatusBadge = document.getElementById("gemStatusBadge");
 
 function refreshKeyUI() {
+  groqKeyInput.value = groqKey;
   assemblyKeyInput.value = assemblyKey;
   openrouterKeyInput.value = openrouterKey;
   geminiKeyInput.value = geminiKey;
+
+  groqStatusBadge.textContent = groqKey ? "ထည့်ထားပြီး" : "မထည့်လည်းရ";
+  groqStatusBadge.className = groqKey ? "badge badge-ok" : "badge badge-opt";
 
   aaiStatusBadge.textContent = assemblyKey ? "ထည့်ထားပြီး" : "လိုအပ်သည်";
   aaiStatusBadge.className = assemblyKey ? "badge badge-ok" : "badge badge-warn";
@@ -68,6 +77,34 @@ function refreshKeyUI() {
   gemStatusBadge.className = geminiKey ? "badge badge-ok" : "badge badge-opt";
 }
 
+// Groq Key Actions
+document.getElementById("saveGroqBtn").addEventListener("click", () => {
+  groqKey = groqKeyInput.value.trim();
+  localStorage.setItem(KEYS.groq, groqKey);
+  refreshKeyUI();
+  alert("Groq Key သိမ်းပြီးပါပြီ။");
+});
+
+document.getElementById("delGroqBtn").addEventListener("click", () => {
+  groqKey = "";
+  localStorage.removeItem(KEYS.groq);
+  refreshKeyUI();
+});
+
+document.getElementById("testGroqBtn").addEventListener("click", async () => {
+  const k = groqKeyInput.value.trim() || groqKey;
+  if (!k) return alert("Groq Key အရင်ထည့်ပါ။");
+  try {
+    const res = await fetch("https://api.groq.com/openai/v1/models", {
+      headers: { Authorization: `Bearer ${k}` }
+    });
+    alert(res.ok ? "Groq Key ချိတ်ဆက်မှု မှန်ကန်ပါသည်။" : "Groq Key မှားနေပါသည်။");
+  } catch (e) {
+    alert("Network စစ်ဆေးပါ။");
+  }
+});
+
+// AssemblyAI Key Actions
 document.getElementById("saveAssemblyBtn").addEventListener("click", () => {
   assemblyKey = assemblyKeyInput.value.trim();
   localStorage.setItem(KEYS.assembly, assemblyKey);
@@ -95,6 +132,7 @@ document.getElementById("testAssemblyBtn").addEventListener("click", async () =>
   }
 });
 
+// OpenRouter Key Actions
 document.getElementById("saveOpenrouterBtn").addEventListener("click", () => {
   openrouterKey = openrouterKeyInput.value.trim();
   localStorage.setItem(KEYS.openrouter, openrouterKey);
@@ -121,6 +159,7 @@ document.getElementById("testOpenrouterBtn").addEventListener("click", async () 
   }
 });
 
+// Gemini Key Actions
 document.getElementById("saveGeminiBtn").addEventListener("click", () => {
   geminiKey = geminiKeyInput.value.trim();
   localStorage.setItem(KEYS.gemini, geminiKey);
@@ -278,39 +317,110 @@ videoPlayer.addEventListener("play", () => {
 });
 videoPlayer.addEventListener("pause", () => clearInterval(blurPreviewTimer));
 
-function speakMyanmar(text) {
-  if (!("speechSynthesis" in window) || !text) return;
-  window.speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text);
-  u.lang = "my-MM";
-
-  const voices = window.speechSynthesis.getVoices();
-  const myVoices = voices.filter((v) => v.lang.toLowerCase().startsWith("my"));
-  if (myVoices.length > 0) {
-    u.voice = myanmarVoiceSelect.value === "nila" && myVoices[1] ? myVoices[1] : myVoices[0];
+function stopAnyNarration() {
+  if (currentNarrationAudio) {
+    currentNarrationAudio.pause();
+    currentNarrationAudio.currentTime = 0;
+    currentNarrationAudio = null;
   }
-
-  const rate = Number(voiceRate.value) || 1.0;
-  const pitchShift = Number(voicePitch.value) || 0;
-  let pitch = Math.max(0.5, Math.min(1.8, 1.0 + pitchShift * 0.08));
-
-  if (myanmarVoiceSelect.value === "thiha") {
-    pitch = Math.max(0.5, pitch - 0.12);
-  } else if (myanmarVoiceSelect.value === "nila") {
-    pitch = Math.min(1.8, pitch + 0.14);
+  if ("speechSynthesis" in window) {
+    window.speechSynthesis.cancel();
   }
-
-  u.rate = rate;
-  u.pitch = pitch;
-  window.speechSynthesis.speak(u);
 }
 
-testVoiceBtn.addEventListener("click", () => {
-  const vLabel = myanmarVoiceSelect.value === "nila" ? "နီလာ" : "သီဟ";
+async function waitForVoicesReady(timeoutMs = 1200) {
+  if (!("speechSynthesis" in window)) return [];
+  let voices = window.speechSynthesis.getVoices() || [];
+  if (voices.length > 0) return voices;
+
+  await new Promise((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      resolve();
+    };
+    window.speechSynthesis.addEventListener("voiceschanged", finish, { once: true });
+    setTimeout(finish, timeoutMs);
+  });
+
+  return window.speechSynthesis.getVoices() || [];
+}
+
+function findEdgeMyanmarVoice(voices, gender) {
+  const myVoices = voices.filter(
+    (v) => (v.lang && v.lang.toLowerCase().startsWith("my")) || /myanmar|burmese/i.test(v.name)
+  );
+  const pool = myVoices.length > 0 ? myVoices : voices;
+  if (!pool.length) return null;
+
+  if (gender === "nila" || gender === "female") {
+    return (
+      pool.find((v) => /nilar|nila/i.test(v.name)) ||
+      pool.find((v) => /female|woman|girl|zira|samantha|aria|jenny/i.test(v.name)) ||
+      pool[1] ||
+      pool[0]
+    );
+  }
+
+  // Edge Online Neural Male: Microsoft Thiha Online (Natural) - Burmese (Myanmar)
+  return (
+    pool.find((v) => /thiha/i.test(v.name)) ||
+    pool.find((v) => /male|man|boy|david|mark|daniel|guy|george|arthur/i.test(v.name)) ||
+    pool[0]
+  );
+}
+
+async function speakMyanmar(text) {
+  if (!("speechSynthesis" in window) || !text) return;
+  stopAnyNarration();
+
+  const voices = await waitForVoicesReady(1200);
+  const selectedGender = (myanmarVoiceSelect && myanmarVoiceSelect.value) || "boy";
+  const isFemale = selectedGender === "nila" || selectedGender === "female";
+  const matchedVoice = findEdgeMyanmarVoice(voices, selectedGender);
+
+  const utterance = new SpeechSynthesisUtterance(text);
+  utterance.lang = "my-MM";
+
+  if (matchedVoice) {
+    utterance.voice = matchedVoice;
+  }
+
+  const baseRate = Number(voiceRate && voiceRate.value) || 1.0;
+  const pitchSlider = Number(voicePitch && voicePitch.value) || 0;
+
+  // If real Microsoft Thiha / Nilar online voice is matched, keep natural default pitch unless slider is moved
+  const isRealEdgeMyanmar = Boolean(matchedVoice && /thiha|nilar|nila/i.test(matchedVoice.name));
+
+  if (isRealEdgeMyanmar) {
+    utterance.pitch = Math.max(0.5, Math.min(1.8, 1.0 + pitchSlider * 0.06));
+    utterance.rate = Math.max(0.6, Math.min(1.6, baseRate));
+  } else if (isFemale) {
+    utterance.pitch = Math.max(0.5, Math.min(1.8, 1.18 + pitchSlider * 0.08));
+    utterance.rate = Math.max(0.6, Math.min(1.6, baseRate));
+  } else {
+    const maleOffset = selectedGender === "boy" ? -0.32 : -0.22;
+    utterance.pitch = Math.max(0.5, Math.min(1.8, 0.85 + maleOffset + pitchSlider * 0.08));
+    utterance.rate = Math.max(0.6, Math.min(1.6, baseRate * 0.96));
+  }
+
+  window.speechSynthesis.speak(utterance);
+}
+
+if ("speechSynthesis" in window && typeof window.speechSynthesis.getVoices === "function") {
+  window.speechSynthesis.getVoices();
+  window.speechSynthesis.onvoiceschanged = () => {
+    window.speechSynthesis.getVoices();
+  };
+}
+
+testVoiceBtn.addEventListener("click", async () => {
+  const vLabel = myanmarVoiceSelect.value === "nila" ? "နီလာ" : "သီဟ (ယောက်ျားလေး)";
   const sample =
     scriptInput.value.trim() ||
-    `မင်္ဂလာပါ၊ ဒါက ${vLabel} အသံနဲ့ ဇာတ်ကားအကျဉ်းချုပ် နမူနာ ဖြစ်ပါတယ်။`;
-  speakMyanmar(sample);
+    `မင်္ဂလာပါ၊ ဒါကတော့ ${vLabel} အသံနဲ့ စမ်းနားထောင်ကြည့်တာ ဖြစ်ပါတယ်။`;
+  await speakMyanmar(sample);
 });
 
 function logMsg(msg) {
@@ -329,35 +439,174 @@ function setStepState(stepIdx, percent, titleText) {
   });
 }
 
+async function transcribeWithGroq(file) {
+  if (!groqKey || !file) return "";
+  const sizeMB = (file.size / (1024 * 1024)).toFixed(1);
+  if (file.size > 24 * 1024 * 1024) {
+    logMsg(`Groq upload အတွက် ဖိုင် (${sizeMB} MB) ကြီးနေသဖြင့် ကျော်သွားပါမည်။`);
+    return "";
+  }
+
+  logMsg(`Groq Whisper ဖြင့် စာသားပြောင်းနေသည် (${sizeMB} MB)...`);
+  const formData = new FormData();
+  formData.append("file", file, file.name || "audio.mp4");
+  formData.append("model", "whisper-large-v3-turbo");
+  if (sourceLang && sourceLang.value) {
+    formData.append("language", sourceLang.value);
+  }
+
+  const res = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${groqKey}` },
+    body: formData
+  });
+
+  if (!res.ok) {
+    throw new Error(`Groq HTTP ${res.status}`);
+  }
+
+  const data = await res.json();
+  return (data && data.text) ? data.text.trim() : "";
+}
+
 async function transcribeWithAssemblyAI(file) {
   if (!assemblyKey || !file) return "";
-  logMsg("AssemblyAI သို့ ဖိုင် upload တင်နေသည်...");
+
+  const sizeMB = (file.size / (1024 * 1024)).toFixed(1);
+  logMsg(`AssemblyAI upload စတင်နေသည် (${sizeMB} MB)...`);
+
   const uploadRes = await fetch("https://api.assemblyai.com/v2/upload", {
     method: "POST",
     headers: { Authorization: assemblyKey },
     body: file
   });
-  const uploadData = await uploadRes.json();
-  if (!uploadData.upload_url) throw new Error("AssemblyAI upload မအောင်မြင်ပါ။");
 
-  logMsg("စကားပြောကို စာသားအဖြစ် ပြောင်းနေသည်...");
+  if (!uploadRes.ok) {
+    throw new Error(`AssemblyAI upload HTTP ${uploadRes.status}`);
+  }
+
+  const uploadData = await uploadRes.json();
+  if (!uploadData.upload_url) {
+    throw new Error("AssemblyAI upload_url မရရှိပါ။");
+  }
+
+  logMsg("Upload ပြီးပါပြီ။ Transcript job စတင်နေသည်...");
   const createRes = await fetch("https://api.assemblyai.com/v2/transcript", {
     method: "POST",
-    headers: { Authorization: assemblyKey, "Content-Type": "application/json" },
-    body: JSON.stringify({ audio_url: uploadData.upload_url, language_code: sourceLang.value })
+    headers: {
+      Authorization: assemblyKey,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      audio_url: uploadData.upload_url,
+      language_code: sourceLang.value
+    })
   });
-  const job = await createRes.json();
 
-  for (let i = 0; i < 60; i++) {
+  if (!createRes.ok) {
+    throw new Error(`AssemblyAI transcript HTTP ${createRes.status}`);
+  }
+
+  const job = await createRes.json();
+  if (!job.id) {
+    throw new Error("AssemblyAI job id မရရှိပါ။");
+  }
+
+  for (let i = 1; i <= 75; i++) {
     if (isCancelled) return "";
-    await new Promise((r) => setTimeout(r, 2500));
+    await new Promise((r) => setTimeout(r, 2000));
+
     const pollRes = await fetch(`https://api.assemblyai.com/v2/transcript/${job.id}`, {
       headers: { Authorization: assemblyKey }
     });
     const pollData = await pollRes.json();
-    if (pollData.status === "completed") return pollData.text || "";
-    if (pollData.status === "error") throw new Error(pollData.error || "AssemblyAI error");
+
+    if (i % 3 === 0 || pollData.status === "completed" || pollData.status === "error") {
+      logMsg(`AssemblyAI status (#${i}): ${pollData.status}`);
+    }
+
+    if (pollData.status === "completed") {
+      return pollData.text || "";
+    }
+    if (pollData.status === "error") {
+      throw new Error(pollData.error || "AssemblyAI transcription failed");
+    }
   }
+
+  throw new Error("AssemblyAI စောင့်ဆိုင်းချိန် ကျော်လွန်သွားပါသည်။");
+}
+
+async function transcribeWithGeminiAudio(file) {
+  if (!geminiKey || !file) return "";
+  if (file.size > 15 * 1024 * 1024) {
+    logMsg("Gemini inline audio အတွက် ဖိုင်ကြီးနေသဖြင့် ကျော်သွားပါမည်။");
+    return "";
+  }
+
+  logMsg("Gemini ဖြင့် အသံကို နားထောင်ပြီး စာသားပြောင်းနေသည်...");
+  const base64Data = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(String(reader.result || "").split(",")[1] || "");
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(geminiKey)}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [
+          {
+            parts: [
+              { inlineData: { mimeType: file.type || "video/mp4", data: base64Data } },
+              { text: "Transcribe all spoken dialogue in this video accurately. Return plain text only." }
+            ]
+          }
+        ]
+      })
+    }
+  );
+
+  if (!res.ok) {
+    throw new Error(`Gemini HTTP ${res.status}`);
+  }
+
+  const data = await res.json();
+  return (data?.candidates?.[0]?.content?.parts?.[0]?.text || "").trim();
+}
+
+async function transcribeSmart(file) {
+  if (!file) return "";
+
+  if (groqKey) {
+    try {
+      const txt = await transcribeWithGroq(file);
+      if (txt) return txt;
+    } catch (err) {
+      logMsg(`Groq error: ${err.message}`);
+    }
+  }
+
+  if (assemblyKey) {
+    try {
+      const txt = await transcribeWithAssemblyAI(file);
+      if (txt) return txt;
+    } catch (err) {
+      logMsg(`AssemblyAI error: ${err.message}`);
+    }
+  }
+
+  if (geminiKey) {
+    try {
+      const txt = await transcribeWithGeminiAudio(file);
+      if (txt) return txt;
+    } catch (err) {
+      logMsg(`Gemini transcribe error: ${err.message}`);
+    }
+  }
+
   return "";
 }
 
@@ -449,11 +698,11 @@ oneClickStartBtn.addEventListener("click", async () => {
     logMsg(`Mode: ${recapMode.value}, Duration: ${rawDur.toFixed(1)}s, Speed: ${speed}x, Blur: ${blurToggle.checked}`);
     if (isCancelled) return;
 
-    setStepState(1, 30, "AssemblyAI စာသားပြောင်း");
+    setStepState(1, 30, "AI စာသားပြောင်း (Groq / AssemblyAI / Gemini)");
     let rawTranscript = scriptInput.value.trim();
     const file = videoFileInput.files[0];
-    if (!rawTranscript && assemblyKey && file) {
-      rawTranscript = await transcribeWithAssemblyAI(file);
+    if (!rawTranscript && file) {
+      rawTranscript = await transcribeSmart(file);
       if (rawTranscript) scriptInput.value = rawTranscript;
     }
     if (isCancelled) return;
@@ -656,3 +905,4 @@ backToEditorBtn.addEventListener("click", openEditorView);
 refreshKeyUI();
 updatePreviewTransforms();
 updateSubtitlePreview();
+
