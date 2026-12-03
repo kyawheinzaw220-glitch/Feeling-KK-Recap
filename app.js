@@ -243,6 +243,10 @@ const elapsedTimeEl = document.getElementById("elapsedTime");
 const detailLog = document.getElementById("detailLog");
 const resultActions = document.getElementById("resultActions");
 
+function logMsg(msg) {
+  detailLog.textContent += `[${new Date().toLocaleTimeString()}] ${msg}\n`;
+}
+
 function syncHeaderTitleWithMode() {
   const modeLabel = recapMode.value || "AI Recap";
   headerTitle.textContent = `Feeling KK Recap · ${modeLabel}`;
@@ -328,25 +332,6 @@ function stopAnyNarration() {
   }
 }
 
-async function waitForVoicesReady(timeoutMs = 1200) {
-  if (!("speechSynthesis" in window)) return [];
-  let voices = window.speechSynthesis.getVoices() || [];
-  if (voices.length > 0) return voices;
-
-  await new Promise((resolve) => {
-    let done = false;
-    const finish = () => {
-      if (done) return;
-      done = true;
-      resolve();
-    };
-    window.speechSynthesis.addEventListener("voiceschanged", finish, { once: true });
-    setTimeout(finish, timeoutMs);
-  });
-
-  return window.speechSynthesis.getVoices() || [];
-}
-
 function findEdgeMyanmarVoice(voices, gender) {
   const myVoices = voices.filter(
     (v) => (v.lang && v.lang.toLowerCase().startsWith("my")) || /myanmar|burmese/i.test(v.name)
@@ -358,8 +343,7 @@ function findEdgeMyanmarVoice(voices, gender) {
     return (
       pool.find((v) => /nilar|nila/i.test(v.name)) ||
       pool.find((v) => /female|woman|girl|zira|samantha|aria|jenny/i.test(v.name)) ||
-      pool[1] ||
-      pool[0]
+      (myVoices.length > 0 ? myVoices[0] : null)
     );
   }
 
@@ -367,15 +351,20 @@ function findEdgeMyanmarVoice(voices, gender) {
   return (
     pool.find((v) => /thiha/i.test(v.name)) ||
     pool.find((v) => /male|man|boy|david|mark|daniel|guy|george|arthur/i.test(v.name)) ||
-    pool[0]
+    (myVoices.length > 0 ? myVoices[0] : null)
   );
 }
 
-async function speakMyanmar(text) {
-  if (!("speechSynthesis" in window) || !text) return;
+function speakMyanmar(text) {
+  if (!text) return;
   stopAnyNarration();
 
-  const voices = await waitForVoicesReady(1200);
+  if (!("speechSynthesis" in window)) {
+    alert("ဒီ Browser မှာ မြန်မာအသံ ဖတ်ပြစနစ် (speechSynthesis) မပါဝင်ပါ။");
+    return;
+  }
+
+  const voices = window.speechSynthesis.getVoices() || [];
   const selectedGender = (myanmarVoiceSelect && myanmarVoiceSelect.value) || "boy";
   const isFemale = selectedGender === "nila" || selectedGender === "female";
   const matchedVoice = findEdgeMyanmarVoice(voices, selectedGender);
@@ -385,12 +374,13 @@ async function speakMyanmar(text) {
 
   if (matchedVoice) {
     utterance.voice = matchedVoice;
+    logMsg(`Voice: ${matchedVoice.name} (${matchedVoice.lang})`);
+  } else {
+    logMsg(`Myanmar voice list မတွေ့သေးပါ (စုစုပေါင်း voice ${voices.length} ခု) — my-MM default ဖြင့် စမ်းနေသည်`);
   }
 
   const baseRate = Number(voiceRate && voiceRate.value) || 1.0;
   const pitchSlider = Number(voicePitch && voicePitch.value) || 0;
-
-  // If real Microsoft Thiha / Nilar online voice is matched, keep natural default pitch unless slider is moved
   const isRealEdgeMyanmar = Boolean(matchedVoice && /thiha|nilar|nila/i.test(matchedVoice.name));
 
   if (isRealEdgeMyanmar) {
@@ -405,6 +395,10 @@ async function speakMyanmar(text) {
     utterance.rate = Math.max(0.6, Math.min(1.6, baseRate * 0.96));
   }
 
+  utterance.onerror = (e) => {
+    logMsg(`TTS error: ${e.error || "unknown"}`);
+  };
+
   window.speechSynthesis.speak(utterance);
 }
 
@@ -415,17 +409,13 @@ if ("speechSynthesis" in window && typeof window.speechSynthesis.getVoices === "
   };
 }
 
-testVoiceBtn.addEventListener("click", async () => {
+testVoiceBtn.addEventListener("click", () => {
   const vLabel = myanmarVoiceSelect.value === "nila" ? "နီလာ" : "သီဟ (ယောက်ျားလေး)";
   const sample =
     scriptInput.value.trim() ||
     `မင်္ဂလာပါ၊ ဒါကတော့ ${vLabel} အသံနဲ့ စမ်းနားထောင်ကြည့်တာ ဖြစ်ပါတယ်။`;
-  await speakMyanmar(sample);
+  speakMyanmar(sample);
 });
-
-function logMsg(msg) {
-  detailLog.textContent += `[${new Date().toLocaleTimeString()}] ${msg}\n`;
-}
 
 function setStepState(stepIdx, percent, titleText) {
   progPercent.textContent = `${percent}%`;
@@ -617,14 +607,15 @@ async function recapWithOpenRouter(sourceText) {
 
   const styleGuide =
     mode === "AI Story Recap"
-      ? "Write it like a gripping story recap with dramatic flow, emotional hook, and clear plot progression."
+      ? "Write it like a gripping story recap in natural Myanmar with dramatic flow, emotional hook, and clear plot progression."
       : mode === "Pro AI Recap"
-      ? "Write a sharp, high-retention movie recap narration with strong pacing."
+      ? "Write a sharp, high-retention movie recap narration in natural Myanmar with strong pacing."
       : mode === "Subtitle Mode"
-      ? "Translate and clean up the spoken dialogue into concise subtitle lines."
+      ? "Translate and clean up the spoken dialogue into concise Myanmar subtitle lines."
       : "Convert this transcript into a concise Myanmar movie recap narration script.";
 
   const prompt = `${styleGuide}
+Every single item MUST be written in Myanmar (Burmese script).
 Return ONLY a JSON array of Myanmar subtitle strings:
 ["စာကြောင်း ၁", "စာကြောင်း ၂"]
 
@@ -718,7 +709,7 @@ oneClickStartBtn.addEventListener("click", async () => {
     if (!finalLines.length) {
       const count = Math.max(2, Math.ceil(effectiveDur / 6));
       for (let i = 0; i < count; i++) {
-        finalLines.push(`Scene ${i + 1} (${recapMode.value}) ဇာတ်လမ်းအကျဉ်းချုပ်။`);
+        finalLines.push(`ဇာတ်လမ်းအပိုင်း (${i + 1}) - ${recapMode.value} စာတန်း။`);
       }
     }
     if (isCancelled) return;
@@ -733,6 +724,7 @@ oneClickStartBtn.addEventListener("click", async () => {
       cursor = Math.max(start + 1, end);
       return { start, end: cursor, text: txt };
     });
+    scriptInput.value = generatedLines.map((l) => l.text).join("\n");
     logMsg(`Line ${generatedLines.length} ကြောင်း Timeline ချိန်ညှိပြီးပါပြီ။`);
 
     setStepState(4, 78, "ဗီဒီယို Render");
@@ -905,4 +897,3 @@ backToEditorBtn.addEventListener("click", openEditorView);
 refreshKeyUI();
 updatePreviewTransforms();
 updateSubtitlePreview();
-
