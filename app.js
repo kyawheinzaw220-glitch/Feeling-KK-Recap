@@ -332,6 +332,92 @@ function stopAnyNarration() {
   }
 }
 
+function base64ToBytes(base64Data) {
+  const binary = atob(base64Data);
+  const len = binary.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+function pcm16ToWavBlob(pcmBytes, sampleRate = 24000, numChannels = 1, bitsPerSample = 16) {
+  const byteRate = (sampleRate * numChannels * bitsPerSample) / 8;
+  const blockAlign = (numChannels * bitsPerSample) / 8;
+  const dataSize = pcmBytes.length;
+  const buffer = new ArrayBuffer(44 + dataSize);
+  const view = new DataView(buffer);
+
+  const writeStr = (offset, str) => {
+    for (let i = 0; i < str.length; i++) view.setUint8(offset + i, str.charCodeAt(i));
+  };
+
+  writeStr(0, "RIFF");
+  view.setUint32(4, 36 + dataSize, true);
+  writeStr(8, "WAVE");
+  writeStr(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, numChannels, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, byteRate, true);
+  view.setUint16(32, blockAlign, true);
+  view.setUint16(34, bitsPerSample, true);
+  writeStr(36, "data");
+  view.setUint32(40, dataSize, true);
+
+  new Uint8Array(buffer, 44).set(pcmBytes);
+  return new Blob([buffer], { type: "audio/wav" });
+}
+
+function audioPartToBlob(base64Data, mimeType = "audio/wav") {
+  const rawBytes = base64ToBytes(base64Data);
+  if (/audio\/pcm|audio\/l16/i.test(mimeType)) {
+    const rateMatch = mimeType.match(/rate=(\d+)/i);
+    const sampleRate = rateMatch ? Number(rateMatch[1]) : 24000;
+    return pcm16ToWavBlob(rawBytes, sampleRate, 1, 16);
+  }
+  return new Blob([rawBytes], { type: mimeType || "audio/wav" });
+}
+
+async function fetchGeminiMyanmarAudioBlob(text, gender = "boy") {
+  if (!geminiKey || !text) return null;
+  const voiceName = gender === "nila" ? "Kore" : "Puck";
+  const styleText =
+    gender === "nila"
+      ? `Read this Myanmar narration in a clear, natural female storytelling voice:\n${text}`
+      : `Read this Myanmar narration in a natural, calm, deep male storytelling voice:\n${text}`;
+
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${encodeURIComponent(geminiKey)}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: styleText }] }],
+        generationConfig: {
+          responseModalities: ["AUDIO"],
+          speechConfig: {
+            voiceConfig: {
+              prebuiltVoiceConfig: { voiceName }
+            }
+          }
+        }
+      })
+    }
+  );
+
+  if (!res.ok) {
+    throw new Error(`Gemini TTS HTTP ${res.status}`);
+  }
+
+  const data = await res.json();
+  const parts = data?.candidates?.[0]?.content?.parts || [];
+  const audioPart = parts.find((p) => p.inlineData && p.inlineData.data);
+  if (!audioPart) return null;
+
+  return audioPartToBlob(audioPart.inlineData.data, audioPart.inlineData.mimeType || "audio/wav");
+}
+
 function findEdgeMyanmarVoice(voices, gender) {
   const myVoices = voices.filter(
     (v) => (v.lang && v.lang.toLowerCase().startsWith("my")) || /myanmar|burmese/i.test(v.name)
@@ -347,7 +433,6 @@ function findEdgeMyanmarVoice(voices, gender) {
     );
   }
 
-  // Edge Online Neural Male: Microsoft Thiha Online (Natural) - Burmese (Myanmar)
   return (
     pool.find((v) => /thiha/i.test(v.name)) ||
     pool.find((v) => /male|man|boy|david|mark|daniel|guy|george|arthur/i.test(v.name)) ||
@@ -355,14 +440,9 @@ function findEdgeMyanmarVoice(voices, gender) {
   );
 }
 
-function speakMyanmar(text) {
-  if (!text) return;
-  stopAnyNarration();
-
-  if (!("speechSynthesis" in window)) {
-    alert("ဒီ Browser မှာ မြန်မာအသံ ဖတ်ပြစနစ် (speechSynthesis) မပါဝင်ပါ။");
-    return;
-  }
+function speakBrowserFallback(text) {
+  if (!("speechSynthesis" in window) || !text) return;
+  window.speechSynthesis.cancel();
 
   const voices = window.speechSynthesis.getVoices() || [];
   const selectedGender = (myanmarVoiceSelect && myanmarVoiceSelect.value) || "boy";
@@ -371,13 +451,7 @@ function speakMyanmar(text) {
 
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.lang = "my-MM";
-
-  if (matchedVoice) {
-    utterance.voice = matchedVoice;
-    logMsg(`Voice: ${matchedVoice.name} (${matchedVoice.lang})`);
-  } else {
-    logMsg(`Myanmar voice list မတွေ့သေးပါ (စုစုပေါင်း voice ${voices.length} ခု) — my-MM default ဖြင့် စမ်းနေသည်`);
-  }
+  if (matchedVoice) utterance.voice = matchedVoice;
 
   const baseRate = Number(voiceRate && voiceRate.value) || 1.0;
   const pitchSlider = Number(voicePitch && voicePitch.value) || 0;
@@ -395,11 +469,34 @@ function speakMyanmar(text) {
     utterance.rate = Math.max(0.6, Math.min(1.6, baseRate * 0.96));
   }
 
-  utterance.onerror = (e) => {
-    logMsg(`TTS error: ${e.error || "unknown"}`);
-  };
-
   window.speechSynthesis.speak(utterance);
+}
+
+async function speakMyanmar(text) {
+  if (!text) return;
+  stopAnyNarration();
+
+  const selectedGender = (myanmarVoiceSelect && myanmarVoiceSelect.value) || "boy";
+
+  if (geminiKey) {
+    try {
+      const blob = await fetchGeminiMyanmarAudioBlob(text, selectedGender);
+      if (blob) {
+        const url = URL.createObjectURL(blob);
+        currentNarrationAudio = new Audio(url);
+        const baseRate = Number(voiceRate && voiceRate.value) || 1.0;
+        currentNarrationAudio.playbackRate = Math.max(0.6, Math.min(1.6, baseRate));
+        currentNarrationAudio.onended = () => URL.revokeObjectURL(url);
+        await currentNarrationAudio.play();
+        logMsg(`Gemini TTS (${selectedGender === "nila" ? "Nila/Kore" : "Thiha/Puck"}) ဖြင့် ဖွင့်နေသည်`);
+        return;
+      }
+    } catch (err) {
+      logMsg(`Gemini TTS fallback: ${err.message}`);
+    }
+  }
+
+  speakBrowserFallback(text);
 }
 
 if ("speechSynthesis" in window && typeof window.speechSynthesis.getVoices === "function") {
@@ -409,12 +506,12 @@ if ("speechSynthesis" in window && typeof window.speechSynthesis.getVoices === "
   };
 }
 
-testVoiceBtn.addEventListener("click", () => {
+testVoiceBtn.addEventListener("click", async () => {
   const vLabel = myanmarVoiceSelect.value === "nila" ? "နီလာ" : "သီဟ (ယောက်ျားလေး)";
   const sample =
     scriptInput.value.trim() ||
     `မင်္ဂလာပါ၊ ဒါကတော့ ${vLabel} အသံနဲ့ စမ်းနားထောင်ကြည့်တာ ဖြစ်ပါတယ်။`;
-  speakMyanmar(sample);
+  await speakMyanmar(sample);
 });
 
 function setStepState(stepIdx, percent, titleText) {
@@ -622,11 +719,17 @@ Return ONLY a JSON array of Myanmar subtitle strings:
 Transcript:
 ${sourceText}`;
 
+  logMsg(`OpenRouter (${model}) ဖြင့် ${mode} script ထုတ်နေသည်...`);
   const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
     headers: { Authorization: `Bearer ${openrouterKey}`, "Content-Type": "application/json" },
     body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }] })
   });
+
+  if (!res.ok) {
+    throw new Error(`OpenRouter HTTP ${res.status}`);
+  }
+
   const data = await res.json();
   const content = data?.choices?.[0]?.message?.content || "";
   const cleaned = content.replace(/```json|```/gi, "").trim();
@@ -640,6 +743,24 @@ ${sourceText}`;
     .split(/\r?\n/)
     .map((l) => l.replace(/^[-*\d.)]+\s*/, "").trim())
     .filter(Boolean);
+}
+
+function wrapCanvasText(ctx, text, maxWidth) {
+  const chars = Array.from(String(text || ""));
+  const lines = [];
+  let current = "";
+
+  for (const ch of chars) {
+    const test = current + ch;
+    if (ctx.measureText(test).width > maxWidth && current.length > 0) {
+      lines.push(current.trim());
+      current = ch === " " ? "" : ch;
+    } else {
+      current = test;
+    }
+  }
+  if (current.trim()) lines.push(current.trim());
+  return lines.length ? lines : [String(text || "")];
 }
 
 function formatSrtTime(sec) {
@@ -694,22 +815,37 @@ oneClickStartBtn.addEventListener("click", async () => {
     const file = videoFileInput.files[0];
     if (!rawTranscript && file) {
       rawTranscript = await transcribeSmart(file);
-      if (rawTranscript) scriptInput.value = rawTranscript;
+      if (rawTranscript) {
+        scriptInput.value = rawTranscript;
+        logMsg(`Transcript ရရှိပါပြီ (${rawTranscript.length} chars)။`);
+      } else {
+        logMsg("Transcript မရရှိပါ — Script box ထဲ ကိုယ်တိုင်စာသားထည့်ပြီး ပြန်ထုတ်နိုင်ပါသည်။");
+      }
     }
     if (isCancelled) return;
 
     setStepState(2, 52, "OpenRouter မြန်မာ Recap ဘာသာပြန်");
     let finalLines = [];
     if (openrouterKey && rawTranscript) {
-      finalLines = await recapWithOpenRouter(rawTranscript);
+      try {
+        finalLines = await recapWithOpenRouter(rawTranscript);
+        if (finalLines.length) {
+          logMsg(`OpenRouter မှ စာကြောင်း ${finalLines.length} ကြောင်း ရရှိပါပြီ။`);
+        }
+      } catch (orErr) {
+        logMsg(`OpenRouter error: ${orErr.message}`);
+      }
+    } else if (!openrouterKey) {
+      logMsg("OpenRouter Key မထည့်ထားပါ။");
     }
+
     if (!finalLines.length && rawTranscript) {
       finalLines = rawTranscript.split(/\r?\n|(?<=[.!?။])\s+/).map((s) => s.trim()).filter(Boolean);
     }
     if (!finalLines.length) {
       const count = Math.max(2, Math.ceil(effectiveDur / 6));
       for (let i = 0; i < count; i++) {
-        finalLines.push(`ဇာတ်လမ်းအပိုင်း (${i + 1}) - ${recapMode.value} စာတန်း။`);
+        finalLines.push(`ဗီဒီယို အပိုင်း (${i + 1}) - Script ထည့်ပြီး ပြန်ထုတ်ပါ။`);
       }
     }
     if (isCancelled) return;
@@ -722,10 +858,25 @@ oneClickStartBtn.addEventListener("click", async () => {
       const start = Number(cursor.toFixed(2));
       const end = idx === finalLines.length - 1 ? Number(effectiveDur.toFixed(2)) : Number(Math.min(effectiveDur, start + dur).toFixed(2));
       cursor = Math.max(start + 1, end);
-      return { start, end: cursor, text: txt };
+      return { start, end: cursor, text: txt, audioBlob: null };
     });
     scriptInput.value = generatedLines.map((l) => l.text).join("\n");
     logMsg(`Line ${generatedLines.length} ကြောင်း Timeline ချိန်ညှိပြီးပါပြီ။`);
+
+    if (geminiKey) {
+      logMsg("မြန်မာ Narration အသံဖိုင်များ ပြင်ဆင်နေသည်...");
+      const gender = (myanmarVoiceSelect && myanmarVoiceSelect.value) || "boy";
+      for (let i = 0; i < generatedLines.length; i++) {
+        if (isCancelled) return;
+        try {
+          generatedLines[i].audioBlob = await fetchGeminiMyanmarAudioBlob(generatedLines[i].text, gender);
+        } catch (ttsErr) {
+          logMsg(`Line ${i + 1} TTS ကျော်သွားသည်: ${ttsErr.message}`);
+        }
+      }
+    } else {
+      logMsg("Gemini Key မရှိသဖြင့် ဗီဒီယိုထဲ မြန်မာ TTS အသံ မထည့်နိုင်ပါ (မူရင်း ဗီဒီယိုအသံသာ ပါဝင်မည်)။");
+    }
 
     setStepState(4, 78, "ဗီဒီယို Render");
     logMsg("Render စတင်နေပါသည် (ဗီဒီယိုအရှည်အလိုက် အချိန်ယူနိုင်ပါသည်)...");
@@ -756,14 +907,48 @@ function renderRecapVideo(effectiveDur, speed) {
     const ctx = canvas.getContext("2d", { alpha: false });
 
     const canvasStream = canvas.captureStream(20);
-    let combinedStream = canvasStream;
-    try {
-      const vStream = videoPlayer.captureStream ? videoPlayer.captureStream() : null;
-      if (vStream && vStream.getAudioTracks().length > 0) {
-        combinedStream = new MediaStream([...canvasStream.getVideoTracks(), ...vStream.getAudioTracks()]);
-      }
-    } catch (e) {}
+    const tracks = [...canvasStream.getVideoTracks()];
 
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    let audioCtx = null;
+    let destNode = null;
+    const scheduledAudios = [];
+
+    if (AudioCtx) {
+      try {
+        audioCtx = new AudioCtx();
+        destNode = audioCtx.createMediaStreamDestination();
+        if (destNode.stream.getAudioTracks().length > 0) {
+          tracks.push(...destNode.stream.getAudioTracks());
+        }
+
+        // Original video audio if available
+        try {
+          const vStream = videoPlayer.captureStream ? videoPlayer.captureStream() : null;
+          if (vStream && vStream.getAudioTracks().length > 0) {
+            const origSource = audioCtx.createMediaStreamSource(new MediaStream(vStream.getAudioTracks()));
+            const origGain = audioCtx.createGain();
+            origGain.gain.value = 0.25; // lower original volume slightly under Myanmar narration
+            origSource.connect(origGain).connect(destNode);
+          }
+        } catch (e) {}
+
+        // Decode generated Myanmar narration clips
+        for (const line of generatedLines) {
+          if (line.audioBlob) {
+            const arrBuf = await line.audioBlob.arrayBuffer();
+            const decodedBuf = await audioCtx.decodeAudioData(arrBuf);
+            scheduledAudios.push({
+              start: line.start,
+              buffer: decodedBuf,
+              played: false
+            });
+          }
+        }
+      } catch (e) {}
+    }
+
+    const combinedStream = new MediaStream(tracks);
     const recorder = new MediaRecorder(combinedStream, {
       mimeType: MediaRecorder.isTypeSupported("video/webm;codecs=vp8")
         ? "video/webm;codecs=vp8"
@@ -773,7 +958,12 @@ function renderRecapVideo(effectiveDur, speed) {
 
     const chunks = [];
     recorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
-    recorder.onstop = () => resolve(new Blob(chunks, { type: "video/webm" }));
+    recorder.onstop = () => {
+      if (audioCtx && audioCtx.state !== "closed") {
+        audioCtx.close().catch(() => {});
+      }
+      resolve(new Blob(chunks, { type: "video/webm" }));
+    };
 
     videoPlayer.pause();
     videoPlayer.currentTime = 0;
@@ -786,6 +976,10 @@ function renderRecapVideo(effectiveDur, speed) {
       videoPlayer.pause();
       if (recorder.state !== "inactive") recorder.stop();
     };
+
+    if (audioCtx && audioCtx.state === "suspended") {
+      await audioCtx.resume().catch(() => {});
+    }
 
     recorder.start(500);
     await videoPlayer.play();
@@ -800,6 +994,19 @@ function renderRecapVideo(effectiveDur, speed) {
       const pct = Math.min(99, Math.round(78 + (currentElapsed / effectiveDur) * 21));
       progPercent.textContent = `${pct}%`;
       progressFill.style.width = `${pct}%`;
+
+      if (audioCtx && destNode && scheduledAudios.length > 0) {
+        for (const item of scheduledAudios) {
+          if (!item.played && currentElapsed >= item.start) {
+            item.played = true;
+            const src = audioCtx.createBufferSource();
+            src.buffer = item.buffer;
+            src.playbackRate.value = Math.max(0.6, Math.min(1.6, Number(voiceRate && voiceRate.value) || 1.0));
+            src.connect(destNode);
+            src.start(0);
+          }
+        }
+      }
 
       const vw = videoPlayer.videoWidth || width;
       const vh = videoPlayer.videoHeight || height;
@@ -831,22 +1038,30 @@ function renderRecapVideo(effectiveDur, speed) {
 
       const activeLine = generatedLines.find((l) => currentElapsed >= l.start && currentElapsed <= l.end);
       if (activeLine && activeLine.text) {
-        const fSize = Math.round((Number(subFontSize.value) || 20) * 1.4);
+        const fSize = Math.round((Number(subFontSize.value) || 20) * 1.25);
+        const lineHeight = Math.round(fSize * 1.3);
         ctx.font = `bold ${fSize}px sans-serif`;
         ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
 
-        let yPos = height * 0.82;
-        if (subPosition.value === "pos-center") yPos = height * 0.5;
-        if (subPosition.value === "pos-top") yPos = height * 0.14;
+        const wrapped = wrapCanvasText(ctx, activeLine.text, width - 64);
+        const boxH = wrapped.length * lineHeight + 16;
+
+        let centerY = height * 0.82;
+        if (subPosition.value === "pos-center") centerY = height * 0.5;
+        if (subPosition.value === "pos-top") centerY = height * 0.16;
 
         const op = Number(subBoxOpacity.value);
         if (op > 0) {
           ctx.fillStyle = `rgba(0, 0, 0, ${op})`;
-          ctx.fillRect(24, yPos - fSize, width - 48, fSize + 20);
+          ctx.fillRect(24, centerY - boxH / 2, width - 48, boxH);
         }
 
         ctx.fillStyle = subColor.value || "#fde047";
-        ctx.fillText(activeLine.text, width / 2, yPos);
+        const startY = centerY - ((wrapped.length - 1) * lineHeight) / 2;
+        wrapped.forEach((lineText, idx) => {
+          ctx.fillText(lineText, width / 2, startY + idx * lineHeight);
+        });
       }
 
       if (videoPlayer.ended || currentElapsed >= effectiveDur) {
